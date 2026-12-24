@@ -233,7 +233,7 @@ python -m streamlit run app/dashboard.py
 
 ## Automated Scheduling
 
-The pipeline is compatible with GitHub Actions and cron scheduling. The workflow in `.github/workflows/` runs daily at 02:00 UTC: scrapers execute, the NLP pipeline processes new documents, and the results are published as downloadable workflow **artifacts** (raw data, processed data, and SQLite database). Collected data is not versioned in the repository — each run is self-contained, and long-term persistence (if needed) is the operator's responsibility. Add `GNEWS_API_KEY` as a GitHub repository secret to enable the news scraper in CI.
+The pipeline is compatible with GitHub Actions and cron scheduling. The workflow in `.github/workflows/` runs daily at 02:17 UTC: scrapers execute, new documents are merged into the persistent archive, the NLP pipeline processes the whole archive, and the results are published as downloadable workflow **artifacts** (raw data, processed data, and SQLite database). Collected data is not versioned in this repository: the raw history lives in a separate **private** data repository, merged append-only by `utils/archivio.py` (setup in [WORKFLOW.md](WORKFLOW.md#persistent-archive)). Until that archive is configured, each run only covers what the sources publish that day. Add `GNEWS_API_KEY` as a GitHub repository secret to enable the news scraper in CI.
 
 ---
 
