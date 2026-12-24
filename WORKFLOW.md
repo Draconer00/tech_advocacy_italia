@@ -161,7 +161,35 @@ Executes all scrapers, the NLP pipeline, and launches the dashboard in sequence.
 
 ## Automated Scheduling
 
-Same GitHub Actions workflow described in the README's [Automated Scheduling](README.md#automated-scheduling) section — daily at 02:00 UTC, results published as workflow artifacts, `GNEWS_API_KEY` required as a repository secret for the news scraper.
+Same GitHub Actions workflow described in the README's [Automated Scheduling](README.md#automated-scheduling) section — daily at 02:17 UTC, results published as workflow artifacts (raw 14 days, processed 7), `GNEWS_API_KEY` required as a repository secret for the news scraper.
+
+---
+
+## Persistent Archive
+
+The raw history lives in a separate private repository, because the collected texts belong to third parties. `utils/archivio.py` merges it with `data/raw/`: rows are only ever added, and for the same `url` + `hash_contenuto` the first collected row is kept.
+
+**Setup (once)**
+
+1. Create a **private** GitHub repository, e.g. `tech_advocacy_italia-dati`, and clone it next to this one.
+2. Fill it with the local history:
+   ```bash
+   python utils/archivio.py ../tech_advocacy_italia-dati
+   git -C ../tech_advocacy_italia-dati add .
+   git -C ../tech_advocacy_italia-dati commit -m "Archivio iniziale"
+   git -C ../tech_advocacy_italia-dati push -u origin HEAD
+   ```
+3. Create an SSH key pair without passphrase (`ssh-keygen -t ed25519 -f <path outside the repo>`). Add the public key to the data repository (Settings → Deploy keys, *Allow write access*).
+4. In this repository (Settings → Secrets and variables → Actions) add the private key as secret `ARCHIVIO_DEPLOY_KEY` and the variable `ARCHIVIO_REPO` = `user/tech_advocacy_italia-dati`. Then delete the local key files.
+
+Without `ARCHIVIO_REPO` the nightly run still works but shows a warning and archives nothing.
+
+**Bring the nightly data to your computer**
+```bash
+git -C ../tech_advocacy_italia-dati pull
+python utils/archivio.py ../tech_advocacy_italia-dati
+python nlp/text_analysis.py
+```
 
 ---
 

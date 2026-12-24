@@ -12,6 +12,11 @@ on:
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
+# Un run alla volta: due run paralleli si contenderebbero il push sull'archivio.
+concurrency:
+  group: radar-dati
+  cancel-in-progress: false
+
 jobs:
 
   # ==============================================
@@ -51,7 +56,7 @@ jobs:
         with:
           name: raw-gpdp-data
           path: data/raw/gpdp*.csv
-          retention-days: 1
+          retention-days: 14
 
   # ==============================================
   # SCRAPER ONG (solo raccolta, no commit)
@@ -90,7 +95,7 @@ jobs:
         with:
           name: raw-ong-data
           path: data/raw/ong*.csv
-          retention-days: 1
+          retention-days: 14
 
   # ==============================================
   # SCRAPER GNEWS (solo raccolta, no commit)
@@ -132,7 +137,7 @@ jobs:
         with:
           name: raw-gnews-data
           path: data/raw/gnews*.csv
-          retention-days: 1
+          retention-days: 14
           if-no-files-found: ignore
 
   # ==============================================
@@ -172,7 +177,7 @@ jobs:
         with:
           name: raw-rss-eu-data
           path: data/raw/rss_eu*.csv
-          retention-days: 1
+          retention-days: 14
           if-no-files-found: ignore
 
   # ==============================================
@@ -212,7 +217,7 @@ jobs:
         with:
           name: raw-agcom-data
           path: data/raw/agcom*.csv
-          retention-days: 1
+          retention-days: 14
           if-no-files-found: ignore
 
   # ==============================================
@@ -252,7 +257,7 @@ jobs:
         with:
           name: raw-tech-news-data
           path: data/raw/tech_news*.csv
-          retention-days: 1
+          retention-days: 14
           if-no-files-found: ignore
 
   # ==============================================
@@ -292,7 +297,7 @@ jobs:
         with:
           name: raw-eu-parl-data
           path: data/raw/eu_parl*.csv
-          retention-days: 1
+          retention-days: 14
           if-no-files-found: ignore
 
   # ==============================================
@@ -332,7 +337,7 @@ jobs:
         with:
           name: raw-gazzetta-data
           path: data/raw/gazzetta_ufficiale*.csv
-          retention-days: 1
+          retention-days: 14
           if-no-files-found: ignore
 
   # ==============================================
@@ -372,7 +377,7 @@ jobs:
         with:
           name: raw-cjeu-data
           path: data/raw/cjeu*.csv
-          retention-days: 1
+          retention-days: 14
           if-no-files-found: ignore
 
   # ==============================================
@@ -412,7 +417,7 @@ jobs:
         with:
           name: raw-feeds-data
           path: data/raw/feeds*.csv
-          retention-days: 1
+          retention-days: 14
           if-no-files-found: ignore
 
   # ==============================================
@@ -426,7 +431,9 @@ jobs:
             scraper-agcom, scraper-tech-news, scraper-eu-parl,
             scraper-gazzetta, scraper-curia, scraper-feeds]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30  # l'analisi copre tutto l'archivio, non solo i dati del giorno
+    env:
+      ARCHIVIO_REPO: ${{ vars.ARCHIVIO_REPO }}  # es. utente/repo-dati (privato)
 
     steps:
       - uses: actions/checkout@v4
@@ -528,6 +535,31 @@ jobs:
         with:
           name: raw-feeds-data
           path: data/raw/
+
+      # Archivio persistente: repo privato separato, perché i testi sono di terzi.
+      # Si salva PRIMA dell'NLP, così un errore di analisi non perde la raccolta.
+      - name: Archivio non configurato
+        if: env.ARCHIVIO_REPO == ''
+        run: echo "::warning::ARCHIVIO_REPO non impostata, i dati di oggi non vengono archiviati (vedi WORKFLOW.md)"
+
+      - name: Scarica archivio
+        if: env.ARCHIVIO_REPO != ''
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.ARCHIVIO_REPO }}
+          ssh-key: ${{ secrets.ARCHIVIO_DEPLOY_KEY }}
+          path: archivio
+
+      - name: Unisci e salva in archivio
+        if: env.ARCHIVIO_REPO != ''
+        run: |
+          python utils/archivio.py archivio
+          cd archivio
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- .gitattributes *_sample.csv
+          git diff --cached --quiet || git commit -m "Dati del $(date -u +%F)"
+          git push
 
       # Riaddestra il modello di urgenza (Active Learning) dalle correzioni umane
       # versionate in data/processed/training_data_feedback.csv. Non fallisce il
