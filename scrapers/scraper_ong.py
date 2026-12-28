@@ -1,24 +1,12 @@
 """
-Scraper per le organizzazioni della società civile (ONG) monitorate dal
-progetto: aggrega i loro feed RSS e arricchisce ogni notizia con il profilo
-dell'organizzazione che l'ha pubblicata.
+Scraper per le organizzazioni della società civile (ONG): legge i loro feed RSS
+e aggiunge a ogni notizia il profilo di chi l'ha pubblicata.
 """
-import os
 import sys
-import hashlib
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime
+from pathlib import Path
 
-import feedparser
-import pandas as pd
-
-_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
-if _ROOT not in sys.path:
-    sys.path.insert(0, _ROOT)
-
-from utils.logger_config import setup_logger
-
-logger = setup_logger(__name__)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scrapers.comune import data_voce, documento, salva, scarica_feed
 
 # Profilo di ciascuna ONG monitorata: tipo, area geografica, descrizione e
 # focus tematico usati per l'entity linking e il grafo "Network Temi" nella
@@ -183,194 +171,49 @@ PROFILI_ONG = {
     }
 }
 
+# Senza feed utilizzabile al 2026-12-24, quindi non interrogate: AI Forensics,
+# Italiani Senza Cittadinanza (404), Slow Web, NINA (sito irraggiungibile),
+# Amnesty Italia (500), Consiglio d'Europa (403). Il profilo resta in PROFILI_ONG.
+# Amnesty International è in feeds.csv (serve il filtro), EDPS in scraper_rss_eu.
+FONTI_ONG = {
+    # --- Core Tech Advocacy & Privacy ---
+    "Privacy Network": "https://privacy-network.it/feed/",
+    "Hermes Center": "https://www.hermescenter.org/feed/",
+    "EDRi (Europa)": "https://edri.org/feed/",
+    "Noyb (Privacy UE)": "https://noyb.eu/en/rss.xml",
+    "AlgorithmWatch": "https://algorithmwatch.org/en/feed/",
 
-def calcola_coordinate_assi(testo: str) -> tuple[float, float]:
-    """
-    Calcola le coordinate sul piano cartesiano per qualsiasi testo.
-    
-    Asse X (0.0 -> 1.0):  0 = Italia 🇮🇹  ...  1 = Internazionale 🌍
-    Asse Y (0.0 -> 1.0):  0 = Tecnico ⚙️  ...  1 = Legale ⚖️
-    
-    Restituisce tuple (x, y) con valori continui tra 0 e 1
-    """
-    testo_lower = testo.lower()
-    
-    # Punteggio Asse X (Geografico)
-    punteggio_x = 0.0
-    
-    parole_italia = ["italia", "italiano", "roma", "governo italiano"]
-    parole_europa = ["europa", "ue", "unione europea", "bruxelles", "commissione europea"]
-    parole_internazionale = ["mondo", "internazionale", "globale", "stati uniti", "cina"]
-    
-    for p in parole_italia:
-        if p in testo_lower: punteggio_x += 0.0
-    for p in parole_europa:
-        if p in testo_lower: punteggio_x += 0.5
-    for p in parole_internazionale:
-        if p in testo_lower: punteggio_x += 1.0
-    
-    # Punteggio Asse Y (Tipologico)
-    punteggio_y = 0.0
-    
-    parole_tecnico = ["algoritmo", "tecnico", "codice", "crittografia", "criptografia", "sicurezza", "software"]
-    parole_misto = ["dati", "privacy", "gdpr", "intelligenza artificiale", "sorveglianza"]
-    parole_legale = ["legge", "legale", "normativa", "sentenza", "multa", "provvedimento", "regolamento"]
-    
-    for p in parole_tecnico:
-        if p in testo_lower: punteggio_y += 0.0
-    for p in parole_misto:
-        if p in testo_lower: punteggio_y += 0.5
-    for p in parole_legale:
-        if p in testo_lower: punteggio_y += 1.0
-    
-    # Normalizza tra 0 e 1
-    punteggio_x = min(1.0, max(0.0, punteggio_x))
-    punteggio_y = min(1.0, max(0.0, punteggio_y))
-    
-    # Aggiungi piccolo offset casuale per evitare sovrapposizioni perfette
-    import random
-    punteggio_x += random.uniform(-0.03, 0.03)
-    punteggio_y += random.uniform(-0.03, 0.03)
-    
-    return (punteggio_x, punteggio_y)
+    # --- Diritti Civili, Sociali & Trasparenza ---
+    "The Good Lobby Italia": "https://www.thegoodlobby.it/feed/",
+    "Antigone": "https://www.antigone.it/news?format=feed&type=rss",
+    "SOMO (Multinazionali)": "https://www.somo.nl/feed/",
+    "STRALI": "https://www.strali.org/feed/",
+
+    # --- Organizzazioni Internazionali ---
+    "Access Now": "https://www.accessnow.org/feed/",
+    "Electronic Frontier Foundation": "https://www.eff.org/rss/updates.xml",
+    "Privacy International": "https://privacyinternational.org/rss.xml",
+    "Open Rights Group": "https://www.openrightsgroup.org/feed/",
+
+    # --- Istituzioni Europee ---
+    "Commissione Europea DG Connect": "https://digital-strategy.ec.europa.eu/en/rss.xml",
+    "AI Act Monitor": "https://artificialintelligenceact.eu/feed/"
+}
 
 
-def _classifica_livello_allarme(titolo: str) -> int:
-    """Assegna livello allarme 0-3 in base al contenuto"""
-    titolo_low = titolo.lower()
-    
-    parole_allarme_alto = ["multa", "causa", "citazione", "campagna", "azione legale", "denuncia"]
-    parole_allarme_medio = ["report", "analisi", "posizione", "comunicato", "studio"]
-    
-    if any(p in titolo_low for p in parole_allarme_alto):
-        return 3
-    elif any(p in titolo_low for p in parole_allarme_medio):
-        return 2
-    else:
-        return 1
+def scarica_ong() -> list[dict]:
+    notizie = []
+    for nome, voci in scarica_feed(FONTI_ONG).items():
+        profilo = PROFILI_ONG[nome]
+        for voce in voci:
+            # Il testo resta grezzo, HTML compreso: lo ripulisce nlp/text_analysis.py.
+            titolo = voce.get("title", "")
+            notizie.append(documento(
+                "ong", "comunicato", titolo, f"{titolo} {voce.get('summary', '')}", voce.get("link", ""),
+                data_voce(voce), nome_organizzazione=nome, tipo_organizzazione=profilo["tipo_organizzazione"],
+                area_geografica=profilo["area_geografica"], descrizione_organizzazione=profilo["descrizione"]))
+    return notizie
 
 
-def scrape_comunicati_ong():
-    """
-    Estrae le ultime campagne dai feed RSS delle principali ONG
-    italiane ed europee attive su diritti digitali e tech advocacy.
-    I doppioni si riconoscono dall'url, nell'archivio e nell'analisi.
-    """
-    # Senza feed utilizzabile al 2026-12-24, quindi non interrogate: AI Forensics,
-    # Italiani Senza Cittadinanza (404), Slow Web, NINA (sito irraggiungibile),
-    # Amnesty Italia (500), Consiglio d'Europa (403). Il profilo resta in PROFILI_ONG.
-    # Amnesty International è in feeds.csv (serve il filtro), EDPS in scraper_rss_eu.
-    fonti_ong = {
-        # --- Core Tech Advocacy & Privacy ---
-        "Privacy Network": "https://privacy-network.it/feed/",
-        "Hermes Center": "https://www.hermescenter.org/feed/",
-        "EDRi (Europa)": "https://edri.org/feed/",
-        "Noyb (Privacy UE)": "https://noyb.eu/en/rss.xml",
-        "AlgorithmWatch": "https://algorithmwatch.org/en/feed/",
-        
-        # --- Diritti Civili, Sociali & Trasparenza ---
-        "The Good Lobby Italia": "https://www.thegoodlobby.it/feed/",
-        "Antigone": "https://www.antigone.it/news?format=feed&type=rss",
-        "SOMO (Multinazionali)": "https://www.somo.nl/feed/",
-        "STRALI": "https://www.strali.org/feed/",
-        
-        # --- Organizzazioni Internazionali ---
-        "Access Now": "https://www.accessnow.org/feed/",
-        "Electronic Frontier Foundation": "https://www.eff.org/rss/updates.xml",
-        "Privacy International": "https://privacyinternational.org/rss.xml",
-        "Open Rights Group": "https://www.openrightsgroup.org/feed/",
-        
-        # --- Istituzioni Europee ---
-        "Commissione Europea DG Connect": "https://digital-strategy.ec.europa.eu/en/rss.xml",
-        "AI Act Monitor": "https://artificialintelligenceact.eu/feed/"
-    }
-    
-    tutte_le_notizie = []
-
-    logger.info("Avvio scraping parallelo %d fonti ONG...", len(fonti_ong))
-
-    # Ogni feed viene interrogato in un thread separato (I/O-bound): con 20+
-    # fonti RSS lo scraping sequenziale sarebbe dominato dalla latenza di rete.
-    def processa_fonte(nome_ong, url_feed):
-        try:
-            feed = feedparser.parse(url_feed)
-            risultati = []
-            if not feed.entries:
-                logger.warning("Nessuna notizia da %s: feed vuoto o indirizzo cambiato (%s)", nome_ong, url_feed)
-
-            for entry in feed.entries:
-                testo_completo = f"{entry.title} {getattr(entry, 'summary', '')}"
-                
-                hash_contenuto = hashlib.sha256(testo_completo.encode('utf-8')).hexdigest()
-                
-                profilo = PROFILI_ONG.get(nome_ong, {
-                    "tipo_organizzazione": "Generico",
-                    "area_geografica": "Non specificato"
-                })
-
-                risultati.append({
-                    'id_univoco': hash_contenuto,
-                    'fonte': 'ong',
-                    'nome_organizzazione': nome_ong,
-                    'tipo_organizzazione': profilo.get('tipo_organizzazione'),
-                    'area_geografica': profilo.get('area_geografica'),
-                    'descrizione_organizzazione': profilo.get('descrizione', ''),
-                    'data_pubblicazione': getattr(entry, 'published', ''),
-                    'data_scraping': datetime.now().isoformat(),
-                    'titolo': entry.title,
-                    'url': entry.link,
-                    'tipo_contenuto': 'comunicato',
-                    'livello_allarme': _classifica_livello_allarme(entry.title),
-                    'lingua': 'it',
-                    'testo_completo': testo_completo,
-                    'hash_contenuto': hash_contenuto
-                })
-            
-            logger.debug("%s: %d comunicati scaricati", nome_ong, len(risultati))
-            return risultati
-
-        except Exception as e:
-            logger.warning("Errore %s: %s", nome_ong, e)
-            return []
-
-
-    with ThreadPoolExecutor(max_workers=8) as executor:
-        futures = [
-            executor.submit(processa_fonte, nome, url)
-            for nome, url in fonti_ong.items()
-        ]
-
-        for future in as_completed(futures):
-            tutte_le_notizie.extend(future.result())
-
-    df_ong = pd.DataFrame(tutte_le_notizie)
-    logger.info("Completato: %d comunicati totali dalla società civile.", len(df_ong))
-    return df_ong
-
-# Esecuzione di test
 if __name__ == "__main__":
-    df_test = scrape_comunicati_ong()
-    
-    if not df_test.empty:
-        # Percorso relativo alla posizione dello script, indipendente dalla
-        # directory da cui viene lanciato.
-        cartella_script = os.path.dirname(os.path.abspath(__file__))
-        cartella_raw = os.path.join(cartella_script, '..', 'data', 'raw')
-        os.makedirs(cartella_raw, exist_ok=True)
-        percorso_salvataggio = os.path.join(cartella_raw, 'ong_sample.csv')
-
-        # Append-only: i nuovi risultati si aggiungono allo storico esistente,
-        # non lo sostituiscono mai.
-        if os.path.exists(percorso_salvataggio):
-            df_esistente = pd.read_csv(percorso_salvataggio)
-            # Unisci vecchi e nuovi dati
-            df_unito = pd.concat([df_esistente, df_test], ignore_index=True)
-            # Rimuovi duplicati basati su hash_contenuto, mantieni il più nuovo
-            df_finale = df_unito.drop_duplicates(subset=['hash_contenuto'], keep='last')
-        else:
-            df_finale = df_test
-        
-        # Salviamo il CSV
-        df_finale.to_csv(percorso_salvataggio, index=False)
-        
-        logger.info("Dati salvati in: %s (%d record totali)", percorso_salvataggio, len(df_finale))
+    salva(scarica_ong(), "ong")

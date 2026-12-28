@@ -21,7 +21,7 @@ Detailed runbook for running each pipeline stage individually. For a quick start
 
 ## Step 1 — Data Ingestion
 
-Each scraper is independent and can be run in any order. All scrapers append to existing files without overwriting historical data. See [README.md](README.md#quick-start) for setup.
+Each scraper is independent and can be run in any order. All scrapers append to existing files without overwriting historical data, and share `scrapers/comune.py`. A feed that fails or is empty is logged and its raw response is saved in `data/snapshots/`. See [README.md](README.md#quick-start) for setup.
 
 ### GPDP — Italian Data Protection Authority
 ```bash
@@ -33,7 +33,7 @@ Extracts enforcement decisions and rulings from garanteprivacy.it. Resolves HTML
 ```bash
 python scrapers/scraper_ong.py
 ```
-Aggregates RSS feeds from 14 civil society organisations. Duplicates are resolved by URL downstream. Output: `data/raw/ong_sample.csv`.
+Aggregates RSS feeds from 15 civil society organisations. Duplicates are resolved by URL downstream. Output: `data/raw/ong_sample.csv`.
 
 ### News (GNews API)
 ```bash
@@ -57,13 +57,13 @@ Collects press releases, rulings, and public consultations from the AGCOM commun
 ```bash
 python scrapers/scraper_tech_news.py
 ```
-Monitors 8 Italian technology outlets (Wired Italia, Punto Informatico, Agenda Digitale, and others). Filters articles by relevance to privacy, AI, GDPR, and digital regulation. Output: `data/raw/tech_news_sample.csv`.
+Monitors 7 Italian technology outlets (Punto Informatico, Agenda Digitale, and others). Filters articles by relevance to privacy, AI, GDPR, and digital regulation. Output: `data/raw/tech_news_sample.csv`.
 
 ### European Parliament
 ```bash
 python scrapers/scraper_eu_parl.py
 ```
-Combines EP news RSS (in Italian) with the Open Data API for structured legislative acts. Priority committees: LIBE, IMCO, ITRE. Output: `data/raw/eu_parl_sample.csv`.
+Collects Parliament press releases in Italian (all, plenary, committees), filtered by keyword. Output: `data/raw/eu_parl_sample.csv`.
 
 ### Gazzetta Ufficiale
 ```bash
@@ -75,7 +75,7 @@ Aggregates RSS feeds for series SG (Serie Generale, keyword-filtered), S1 (Corte
 ```bash
 python scrapers/scraper_curia.py
 ```
-Aggregates the single CJEU press-release RSS feed (all subject areas), filtered to privacy/AI/digital-rights relevance. The feed intermittently returns HTTP 503 (~1 in 3 requests observed); no automatic retry — the next scheduled run picks it up. Output: `data/raw/cjeu_sample.csv`.
+Aggregates the single CJEU press-release RSS feed (all subject areas), filtered to privacy/AI/digital-rights relevance. The feed intermittently returns HTTP 503 (~1 in 3 requests observed), so the download is retried. Output: `data/raw/cjeu_sample.csv`.
 
 ### Blogs, Newsletters & Extra Institutions (config-driven)
 ```bash

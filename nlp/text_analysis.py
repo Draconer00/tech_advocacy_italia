@@ -233,33 +233,6 @@ def estrai_keywords_corpus(testi: list[str], num_keywords: int = 5) -> list[list
         return [[] for _ in testi]
 
 
-# ===== Topic Modeling BERTopic (layer di SCOPERTA) =====
-def topic_modeling(testi_lista: list[str]) -> tuple[list[int], list[str]]:
-    """
-    Topic modeling non supervisionato via BERTopic (scoperta di temi emergenti).
-
-    L'implementazione vera vive in `nlp/topic_discovery.py`, che gira OFFLINE e
-    produce i report `data/processed/topic_emergenti*.csv` letti dalla dashboard.
-    NON è agganciato a `processa_dataframe`: i cluster BERTopic sono statistici e
-    instabili tra run, quindi restano una vista esplorativa, distinta dai trend
-    affidabili del lessico curato (theme_matching.py). Questo wrapper resta per
-    comodità/compatibilità e delega al modulo di scoperta.
-    """
-    try:
-        from nlp.topic_discovery import scopri_topic
-        model, topics = scopri_topic(testi_lista)
-        etichette = [', '.join(w for w, _ in (model.get_topic(t) or [])[:3])
-                     if t != -1 else "Outlier"
-                     for t in sorted(set(topics))]
-        return topics, etichette
-    except ImportError:
-        logger.warning("BERTopic non installato. Per attivare: pip install bertopic")
-        return [0] * len(testi_lista), ["Generico"]
-    except Exception as e:
-        logger.warning("Errore Topic Modeling: %s", e)
-        return [0] * len(testi_lista), ["Generico"]
-
-
 # ===== PRIORITY 1.1: Pulizia testo =====
 # Marcatori HTML (tag o entità) nel testo dei feed RSS: il `summary` di molti
 # feed (ONG, alcuni regolatori UE) arriva come HTML grezzo, e senza pulizia NER,
@@ -361,36 +334,6 @@ def estrai_entita(testo: str) -> list[str]:
             continue
         entita_trovate.append(f"{nome_pulito} || {categorizza_entita(nome_pulito, ent.label_)}")
     return deduplica_entita(list(set(entita_trovate)) + estrai_acronimi(testo))
-
-
-def calcola_score_posizionamento(testo: str) -> tuple[float, float]:
-    """
-    Restituisce (score_tech_legale, score_geografia).
-    score_geografia:   -1.0 = Italia   ...  +1.0 = Mondo
-    score_tech_legale: -1.0 = Tecnico  ...  +1.0 = Legale
-    Convenzione allineata al paper e alla Mappa di Posizionamento della dashboard.
-    """
-    testo_lower = str(testo).lower()
-
-    punti_geo = 0.0
-    for p in ("italia", "italiano", "roma", "governo italiano", "garante privacy", "agcom"):
-        if p in testo_lower:
-            punti_geo -= 0.25
-    for p in ("stati uniti", "usa", "mondo", "internazionale", "globale", "cina", "silicon valley"):
-        if p in testo_lower:
-            punti_geo += 0.25
-    score_geografia = max(-1.0, min(1.0, punti_geo))
-
-    punti_tl = 0.0
-    for p in ("legge", "normativa", "provvedimento", "multa", "sentenza", "regolamento", "tribunale", "avvocato"):
-        if p in testo_lower:
-            punti_tl += 0.25  # termini legali -> +1 (Legale)
-    for p in ("algoritmo", "codice", "crittografia", "software", "hardware", "ai", "intelligenza artificiale", "sicurezza informatica"):
-        if p in testo_lower:
-            punti_tl -= 0.25  # termini tecnici -> -1 (Tecnico)
-    score_tech_legale = max(-1.0, min(1.0, punti_tl))
-
-    return (score_tech_legale, score_geografia)
 
 
 # Parole intere, mai sottostringhe ("usa" scattava su "causa").

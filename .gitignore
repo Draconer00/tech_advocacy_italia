@@ -41,3 +41,6 @@ __pycache__/
 # Export HTML statici della dashboard (app/export_html.py): file generati da
 # condividere, non sorgenti. Ogni export ha data e ora nel nome.
 export/
+
+# Copie delle librerie JS scritte da pyvis
+lib/
