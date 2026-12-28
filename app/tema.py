@@ -51,6 +51,7 @@ LEDE = ('Privacy, intelligenza artificiale e diritti digitali in Italia e in Eur
 SCHEDE = [
     ('home', 'Panoramica'),
     ('ong', 'Campagne ONG'),
+    ('ricerca', 'Ricerca'),
     ('geografia', 'Geografia'),
     ('network', 'Network temi'),
     ('posizionamento', 'Posizionamento'),
@@ -115,6 +116,8 @@ CSS_COMPONENTI = """
 .rd .doc-txt{font-size:.84rem;color:var(--muted);overflow-wrap:anywhere}
 .rd .doc-tags,.rd .ents{display:flex;flex-wrap:wrap;gap:5px}
 .rd .chip{font-size:.72rem;padding:2px 8px;border-radius:3px;background:var(--accent-soft);color:var(--accent);font-weight:500}
+.rd .doc details{font-size:.84rem;color:var(--muted)}.rd .doc summary{cursor:pointer;color:var(--accent)}
+.rd .legami{font-size:.82rem;border-left:2px solid var(--accent);padding-left:10px;display:flex;flex-direction:column;gap:4px}
 .rd .chip-vuoto{background:var(--neu-soft);color:var(--muted)}
 .rd .pill{font-size:.72rem;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
 .rd .p-medio{background:var(--alarm-soft);color:var(--alarm);border-color:transparent}
@@ -439,6 +442,28 @@ def doc_cards(df: pd.DataFrame, n: int | None = 12, una_colonna: bool = False, e
     righe = df.head(n) if n else df
     cls = 'docs docs-1' if una_colonna else 'docs'
     return f'<div class="{cls}">' + ''.join(doc_card(r, estratto) for r in righe.to_dict('records')) + '</div>'
+
+
+def articolo_card(r: dict) -> str:
+    """Scheda di un articolo scientifico con le ONG collegate e il motivo."""
+    link = lambda url, testo: (f'<a href="{esc(url)}" target="_blank" rel="noopener">{testo}</a>'
+                               if str(url).lower().startswith('http') else testo)
+    chips = ''.join(f'<span class="chip">{esc(t)}</span>' for t in r['temi'].split('|') if t)
+    if r['accesso_aperto']:
+        chips += f'<span class="pill">{link(r["accesso_aperto"], "Testo ad accesso aperto")}</span>'
+    legami = []
+    for c in r['ong_collegate']:
+        if c['motivo'] == 'cita':
+            legami.append(f'<div><strong>Nomina {esc(c["ong"])}</strong> nel testo completo</div>')
+        else:
+            legami.append(f'<div>Affine a <strong>{esc(c["ong"])}</strong>: {link(c["url"], esc(c["titolo"]))} '
+                          f'({esc(c["tema"])}, somiglianza {str(c["somiglianza"]).replace(".", ",")})</div>')
+    legami = f'<div class="legami">{"".join(legami)}</div>' if legami else ''
+    return (f'<article class="doc"><div class="doc-top"><span class="doc-src">{esc(r["rivista"])}</span>'
+            f'<time>{_data_it(r["data_pubblicazione"])}</time></div>'
+            f'<h4>{link(r["url"], esc(r["titolo"]))}</h4><div class="doc-foot">{esc(r["autori"])}</div>'
+            f'<div class="doc-tags">{chips}</div>{legami}'
+            f'<details><summary>Riassunto degli autori</summary>{esc(r["testo_completo"])}</details></article>')
 
 
 def tabella_dati(df: pd.DataFrame, formati: dict | None = None, scroll: bool = True) -> str:

@@ -90,6 +90,14 @@ Queries three searchable archives with a shared list of specific terms (`TERMINI
 
 When a deadline or a status changes, the raw data keep both versions and the analysis uses the latest.
 
+### Research papers (OpenAlex)
+```bash
+python scrapers/scraper_ricerca.py [days]
+```
+Searches [OpenAlex](https://openalex.org) for articles from recognised journals, in social sciences and law, with an abstract; 60 days back by default. Two searches: digital-rights terms **in the title** (`RICERCHE`), and names of monitored NGOs in the full text (`CITAZIONI`, stored in `ong_citate`). Titles and abstracts are kept in the original language. Output: `ricerca_sample.csv`.
+
+It uses a free API key, `OPENALEX_API_KEY`: in the `.env` file locally (git-ignored), as a repository secret on GitHub. Without a key it still works, with a daily limit ten times lower.
+
 > `scraper_gdpr_fines.py` (structured GDPR sanctions layer from GDPRhub) is planned but not yet implemented — see [FONTI_AGGIUNTIVE.md](FONTI_AGGIUNTIVE.md).
 
 ---
@@ -101,6 +109,12 @@ python nlp/text_analysis.py
 ```
 
 Processes all twelve raw sources sequentially through the stages described in the README's [NLP Pipeline](README.md#nlp-pipeline) section. Output: `data/processed/*_analyzed.csv` (one per source) and `data/tech_advocacy.db`.
+
+```bash
+python nlp/ricerca.py
+```
+
+Run it afterwards: it tags the papers and links them to the NGO documents just analysed. Output: `ricerca_articoli.csv`. The similarity threshold (`SOGLIA`) was chosen by reading the links on 290 papers, not on labels.
 
 ---
 
@@ -228,6 +242,7 @@ Without `ARCHIVIO_REPO` the nightly run still works but shows a warning and arch
 git -C ../tech_advocacy_italia-dati pull
 python utils/archivio.py ../tech_advocacy_italia-dati
 python nlp/text_analysis.py
+python nlp/ricerca.py
 ```
 
 ---

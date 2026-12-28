@@ -183,6 +183,43 @@ def vista_ong(df_ong_unif: pd.DataFrame, n_organizzazioni: int) -> list:
     ]
 
 
+# --- RICERCA -------------------------------------------------------------------
+MAX_ARTICOLI = 40
+
+
+def testata_ricerca() -> Html:
+    return Html(tema.rd(
+        tema.sec_head('Ricerca', 'Studi sui diritti digitali',
+                      'Articoli scientifici recenti e il loro legame con il lavoro delle ONG monitorate.')
+        + tema.callout('<strong>Nomina</strong>: la ricerca di OpenAlex trova il nome dell\'ONG nel testo completo; '
+                       'la frase non è verificata. <strong>Affine</strong>: tema in comune e contenuto simile a un '
+                       'documento dell\'ONG; è una stima automatica, non un rapporto tra gli autori e l\'ONG.')))
+
+
+def vista_ricerca(df: pd.DataFrame) -> list:
+    if df.empty:
+        return [Html(tema.rd(tema.vuoto('Nessun articolo con i filtri correnti.')))]
+    citano = df['ong_collegate'].map(lambda c: any(x['motivo'] == 'cita' for x in c))
+    per_ong = {m: pd.Series([x['ong'] for c in df['ong_collegate'] for x in c if x['motivo'] == m],
+                            dtype=str).value_counts() for m in ('cita', 'affine')}
+    mostrati = df.head(MAX_ARTICOLI)
+    schede = f'<div class="docs docs-1">{"".join(tema.articolo_card(r) for r in mostrati.to_dict("records"))}</div>'
+    return [
+        Html(tema.rd(tema.kpi_row([(fmt_int(len(df)), 'articoli'), (fmt_int(citano.sum()), 'nominano un\'ONG'),
+                                   (fmt_int(df['ong_collegate'].map(bool).sum()), 'collegati a un\'ONG')]))),
+        Colonne([
+            [Pannello('ONG nominate negli articoli', [Html(tema.rd(tema.hbars(per_ong['cita'], 'ong')))])],
+            [Pannello('ONG con documenti affini', [Html(tema.rd(tema.hbars(per_ong['affine'], 'ong')))])],
+        ]),
+        Pannello('Articoli', [Html(tema.rd(schede))],
+                 sottotitolo=f'I {len(mostrati)} più recenti su {fmt_int(len(df))}. Titoli e riassunti sono nella '
+                             'lingua originale.',
+                 nota='Fonte: <a href="https://openalex.org" target="_blank" rel="noopener">OpenAlex</a>. Solo riviste '
+                      'riconosciute, scienze sociali e diritto, con riassunto disponibile. Uno studio pubblicato non è '
+                      'per questo una prova conclusiva.'),
+    ]
+
+
 # --- 3. GEOGRAFIA --------------------------------------------------------------
 def testata_geo() -> Html:
     return Html(tema.rd(tema.sec_head(

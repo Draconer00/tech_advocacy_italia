@@ -28,6 +28,7 @@ tech_advocacy_italia/
 │   ├── scraper_gazzetta_ufficiale.py ← Italian Gazzetta Ufficiale, series SG/S1/S2 (RSS, relevance-filtered)
 │   ├── scraper_curia.py       ← EU Court of Justice (CJEU) press releases (RSS, relevance-filtered)
 │   ├── scraper_feeds.py       ← Generic config-driven RSS (blogs, newsletters, extra institutions) — sources defined in data/utils/feeds.csv, one row per feed
+│   ├── scraper_ricerca.py     ← recent research papers on digital rights (OpenAlex API), and which ones name a monitored NGO
 │   └── scraper_dati_aperti.py ← searchable institutional archives: open EU consultations, EUR-Lex, Italian bills (Senate open data)
 │   # planned: scraper_gdpr_fines.py — structured GDPR sanctions layer (GDPRhub / enforcementtracker)
 │
@@ -36,13 +37,14 @@ tech_advocacy_italia/
 │   ├── allarme.py             ← urgency score 1–5: rules that add up points, with the reasons
 │   ├── rilevanza.py           ← discard rules and excluded sources, with the reason
 │   ├── valuta_urgenza.py      ← compares urgency and discards with the hand-made labels
+│   ├── ricerca.py             ← themes of the papers and their links to the NGOs, with the reason
 │   ├── theme_matching.py      ← theme registry (macro-themes + sub-themes) and hybrid theme tagging
 │   ├── topic_discovery.py     ← BERTopic discovery layer, compares topics with the theme registry (offline)
 │   ├── valuta_temi.py         ← theme-threshold calibration and gold-set evaluation (P/R/F1)
 │   └── prepara_gold.py        ← generates the stratified gold-set annotation worksheet
 │
 ├── app/
-│   ├── dashboard.py           ← Streamlit interactive dashboard (8 tabs) + operator tools
+│   ├── dashboard.py           ← Streamlit interactive dashboard (9 tabs) + operator tools
 │   ├── export_html.py         ← static HTML export of the dashboard (for beta testers)
 │   ├── viste.py               ← tab content as target-neutral blocks, shared by dashboard and export
 │   ├── grafici.py             ← Plotly figures and vis-network graph
@@ -81,6 +83,8 @@ EU consultations   →  consultazioni_ue_sample.csv    │
 EUR-Lex            →  eurlex_sample.csv              │
 Italian bills      →  senato_sample.csv              │
 Blogs/newsletters  →  feeds_sample.csv              ─┘  (config-driven, data/utils/feeds.csv)
+
+OpenAlex papers    →  ricerca_sample.csv → ricerca.py → ricerca_articoli.csv → dashboard tab Ricerca (kept apart from the news)
 
 # planned: GDPRhub → gdpr_fines_sample.csv (structured sanctions layer, under development)
 ```
@@ -159,6 +163,7 @@ The Streamlit dashboard provides seven analytical views plus a methodology tab. 
 |-----|-------------|
 | Panoramica | Rolling overview across **all** processed sources with urgency-coded document feed, correction interface, filters by source category (see below), source, geography, urgency and time window, and a per-source raw-feed preview (titles from `data/raw/*_sample.csv`, shown even for sources not yet processed by the NLP pipeline) |
 | Campagne ONG | Aggregated feed from all monitored civil society organisations, plus a form to manually add NGO documents (statements, testimony) that aren't published via RSS |
+| Ricerca | Recent papers with abstract, themes and linked NGOs. Two kinds of link, always labeled: the full text **names** the NGO (OpenAlex search, sentence not verified), or the paper is **similar** to one of its documents (a shared specific theme and embedding similarity ≥ 0.65, an automatic estimate). No urgency score |
 | Geografia | Geographic scope of every document across all sources, by content type and collection channel, with the full document list |
 | Network temi | Force-directed graph: NGOs → focus topics → recent documents, with an editable curated keyword profile per NGO to improve topic matching |
 | Posizionamento | 2D Cartesian map: Italy↔Global (X) × Technical↔Legal (Y) |
@@ -237,6 +242,7 @@ python run_pipeline.py
 python scrapers/scraper_gpdp.py
 python scrapers/scraper_ong.py
 python nlp/text_analysis.py
+python nlp/ricerca.py
 python -m streamlit run app/dashboard.py
 ```
 

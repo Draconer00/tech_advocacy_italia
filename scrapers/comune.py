@@ -5,6 +5,7 @@ Un feed che non risponde o è vuoto viene segnalato nei log, con una copia grezz
 della risposta in data/snapshots/, e non ferma gli altri.
 """
 import hashlib
+import os
 import re
 import time
 from collections.abc import Iterable
@@ -83,13 +84,23 @@ def _scarica_feed(nome: str, url: str) -> list:
     return []
 
 
-def scarica_json(nome: str, url: str, parametri: dict, snapshot: bool = True) -> dict | None:
+def leggi_chiave(nome: str) -> str:
+    """Chiave di un'API dall'ambiente (CI) o dal file .env (in locale), "" se manca."""
+    if os.environ.get(nome):
+        return os.environ[nome].strip()
+    percorso = DATA.parent / ".env"
+    righe = percorso.read_text(encoding="utf-8").splitlines() if percorso.exists() else []
+    return next((r.split("=", 1)[1].strip().strip("\"'") for r in righe if r.startswith(f"{nome}=")), "")
+
+
+def scarica_json(nome: str, url: str, parametri: dict, snapshot: bool = True,
+                 intestazioni: dict | None = None) -> dict | None:
     """Risposta JSON di un archivio pubblico, o None se non è leggibile (segnalato nei log)."""
     risposta = None
     try:
         with requests.Session() as sessione:
             sessione.mount("https://", HTTPAdapter(max_retries=_RETRY))
-            risposta = sessione.get(url, params=parametri, headers=_HEADERS, timeout=60)
+            risposta = sessione.get(url, params=parametri, headers={**_HEADERS, **(intestazioni or {})}, timeout=60)
             risposta.raise_for_status()
             return risposta.json()
     except Exception as e:

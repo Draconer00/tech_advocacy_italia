@@ -51,6 +51,7 @@ def main():
         "scrapers/scraper_curia.py",
         "scrapers/scraper_feeds.py",
         "scrapers/scraper_dati_aperti.py",
+        "scrapers/scraper_ricerca.py",
     ]
     
     for scraper in scrapers:
@@ -64,6 +65,7 @@ def main():
     print("\n--- Running Data Processing ---")
     if os.path.exists("nlp/text_analysis.py"):
         run_command([sys.executable, "nlp/text_analysis.py"])
+        run_command([sys.executable, "nlp/ricerca.py"])
     
     # I dati non vengono versionati nel repo (design del paper: data not in repo).
     # La persistenza è responsabilità dell'operatore; la pipeline non fa più

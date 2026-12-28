@@ -53,13 +53,15 @@ jobs:
       # Uno scraper che fallisce o si blocca non ferma gli altri. Le fonti senza
       # dati diventano un avviso nella pagina del run, invece di passare inosservate.
       - name: Raccolta dalle fonti
+        env:
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}  # facoltativa: senza, limite più basso
         run: |
           for f in scrapers/scraper_*.py; do
             echo "::group::$f"
             timeout 15m python "$f" || echo "::warning::$f non completato (codice $?)"
             echo "::endgroup::"
           done
-          for n in agcom cjeu consultazioni_ue eu_parl eurlex feeds gazzetta_ufficiale gpdp ong rss_eu senato tech_news; do
+          for n in agcom cjeu consultazioni_ue eu_parl eurlex feeds gazzetta_ufficiale gpdp ong ricerca rss_eu senato tech_news; do
             [ -f "data/raw/${n}_sample.csv" ] || echo "::warning::$n: nessun dato raccolto oggi"
           done
 
@@ -100,7 +102,9 @@ jobs:
           git push
 
       - name: Analisi NLP
-        run: python nlp/text_analysis.py
+        run: |
+          python nlp/text_analysis.py
+          python nlp/ricerca.py
 
       # I dati non vengono versionati nel repo (design del paper: data not in repo):
       # il risultato si scarica come artifact.

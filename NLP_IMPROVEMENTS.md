@@ -10,7 +10,7 @@ Priorities of the whole project first, then the technical roadmap of the NLP pip
 |---|------|-------|
 | 1 | Reliable urgency score | Rules corrected on 2026-12-28 after the first unseen measurement (about 1 in 3 items marked as relevant really was). The effect on new items is **still to be measured**, see [below](#measurement-on-unseen-labels-2026-12-28) |
 | 2 | Reliable themes | More precise since 2026-12-28, still weak on "Privacy e Dati" and "Piattaforme e Contenuti". *Lavoro* and *Decisioni Istituzionali* need targeted labels |
-| 3 | Linked NGO | To be redesigned after the themes, see below |
+| 3 | Linked NGO | First version on research papers (2026-12-29): named or similar, with the reason. To be measured, then extended to the news, see below |
 | 4 | Early signals ("Jolly") | Planned: a few key accounts, kept apart from verified sources, see [FONTI_AGGIUNTIVE](FONTI_AGGIUNTIVE.md#early-signals-jolly) |
 | 5 | Modern, easier dashboard | Planned, together with a test with 3–5 people on real tasks |
 
@@ -115,7 +115,7 @@ Incorporate structured first-person input from monitored organisations (position
 | Cross-cutting themes *Lavoro*, *Decisioni Istituzionali* (exact terms at the start of a word) | Implemented (2026-12-28) — accuracy not measured yet |
 | Local translation EN/DE/FR → IT (`utils/traduzione.py`) | Implemented (2026-12-24) |
 | English seed terms in `temi.csv` | Implemented (2026-12-24) — hybrid micro F1 on the gold set 0.660 → 0.709 (recall 0.626 → 0.776) |
-| Linked NGO | Planned — redesign, see above |
+| Linked NGO | Research papers: implemented (2026-12-29, `nlp/ricerca.py`). News: planned, see above |
 | Gazzetta Ufficiale / CJEU NLP integration | Implemented (2026-08-31) |
 | GDPR fines structured layer | Planned (scraper not yet implemented — see FONTI_AGGIUNTIVE.md) |
 | Domain-adapted NER | Planned |

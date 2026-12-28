@@ -175,6 +175,12 @@ def costruisci_schede(stamp: str) -> dict[str, list]:
                      + ([V.filtri_attivi([('Organizzazioni', 'tutte')])] if ong_tutte else [])
                      + V.vista_ong(dati.ong_come_unificato(df_ong), len(ong_tutte)))
 
+    # Ricerca
+    df_ricerca = dati.carica_ricerca()
+    schede['ricerca'] = [V.testata_ricerca()] + (
+        [V.filtri_attivi([('Articoli', "solo quelli collegati a un'ONG")])]
+        + V.vista_ricerca(dati.filtra_ricerca(df_ricerca)) if not df_ricerca.empty else V.vista_ricerca(df_ricerca))
+
     # 3. Geografia
     ordine_tipi = df_master['tipo'].value_counts().index.tolist()
     schede['geografia'] = [V.testata_geo(), V.filtri_attivi([('Tipo di contenuto', 'tutti'),

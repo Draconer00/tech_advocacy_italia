@@ -1,8 +1,8 @@
 """
 Dashboard Streamlit del Radar Diritti Digitali.
 
-Aggrega i dati NLP-processati e li presenta in otto schede (panoramica, campagne
-ONG, geografia, network temi, mappa di posizionamento, analisi temporale, topic
+Aggrega i dati NLP-processati e li presenta in nove schede (panoramica, campagne
+ONG, ricerca, geografia, network temi, mappa di posizionamento, analisi temporale, topic
 emergenti, note di metodo).
 
 Il contenuto delle schede è descritto in app/viste.py come blocchi neutri e reso
@@ -42,6 +42,7 @@ st.markdown(tema.css_streamlit(), unsafe_allow_html=True)
 carica_dati_unificati = st.cache_data(dati.carica_dati_unificati)
 carica_dati_ong = st.cache_data(dati.carica_dati_ong)
 carica_scarti = st.cache_data(dati.carica_scarti)
+carica_ricerca = st.cache_data(dati.carica_ricerca)
 carica_dati_per_analisi_temporale = st.cache_data(dati.carica_dati_per_analisi_temporale)
 carica_dati_raw_per_fonte = st.cache_data(dati.carica_dati_raw_per_fonte)
 carica_topic_emergenti = st.cache_data(dati.carica_topic_emergenti)
@@ -142,7 +143,7 @@ aggiornamento = dati.data_aggiornamento()
 stamp = f"Dati al {aggiornamento:%d/%m/%Y %H:%M}" if aggiornamento else "Dati non disponibili"
 rendi([V.masthead(df_master, stamp)])
 
-(tab_home, tab_ong, tab_geo, tab_network, tab_posizionamento,
+(tab_home, tab_ong, tab_ricerca, tab_geo, tab_network, tab_posizionamento,
  tab_tempo, tab_topic, tab_metodo) = st.tabs([etichetta for _, etichetta in tema.SCHEDE])
 
 # ==========================================
@@ -274,6 +275,27 @@ with tab_ong:
                         st.success(f"Documento aggiunto per '{ong_form}'.")
                         carica_dati_ong.clear()
                         st.rerun()
+
+# ==========================================
+# RICERCA (ARTICOLI SCIENTIFICI)
+# ==========================================
+with tab_ricerca:
+    rendi([V.testata_ricerca()])
+    df_ricerca = carica_ricerca()
+    if df_ricerca.empty:
+        st.info("Nessun articolo raccolto: esegui scrapers/scraper_ricerca.py e nlp/ricerca.py.")
+    else:
+        with filtri_pannello():
+            c1, c2 = st.columns(2)
+            temi_ricerca = c1.multiselect("Temi", sorted({t for x in df_ricerca['temi'] for t in x.split('|') if t}),
+                                          placeholder="Tutti", key="ricerca_temi")
+            ong_ricerca = c2.multiselect("ONG collegate",
+                                         sorted({x['ong'] for c in df_ricerca['ong_collegate'] for x in c}),
+                                         placeholder="Tutte", key="ricerca_ong")
+            testo_ricerca = c1.text_input("Cerca nel titolo o nel riassunto", key="ricerca_testo")
+            solo_collegati = c2.toggle("Solo articoli collegati a un'ONG", value=True, key="ricerca_collegati")
+        rendi(V.vista_ricerca(dati.filtra_ricerca(df_ricerca, temi_ricerca, ong_ricerca, solo_collegati,
+                                                  testo_ricerca)))
 
 # ==========================================
 # 3. GEOGRAFIA (tutte le fonti)

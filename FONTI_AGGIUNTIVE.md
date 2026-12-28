@@ -55,6 +55,9 @@ Added 2026-12-28, all verified live: open EU consultations (Have your say), EUR-
 
 Tested the same day and not usable: Guardian, Politico Europe, Euractiv, Fanpage and ICO refuse automated requests; GDPRhub has bot protection; GDELT answered 429 to every attempt.
 
+### Research papers (`scraper_ricerca.py`)
+Added 2026-12-29: OpenAlex, open catalogue with CC0 metadata. Known limits: only articles whose title contains one of the search terms, or whose indexed full text names an NGO; "Access Now" and "EDRi" can match unrelated text, mostly removed by the theme filter. Google Scholar has no official API. Checked as possible additions: arXiv (preprints, often not peer reviewed), Crossref and DOAJ (work, no key). Semantic Scholar and CORE answered 429 without a key.
+
 ---
 
 ## Candidate Sources for Future Integration

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import logging
+import json
 import os
 import sys
 from datetime import datetime
@@ -272,6 +273,33 @@ def _applica_correzioni(df: pd.DataFrame) -> pd.DataFrame:
     nuove = titoli.map(dict(zip(aree['titolo'].astype(str).str.strip(), aree['categoria_corretta'])))
     df.loc[nuove.notna(), 'ambito_geografico'] = nuove[nuove.notna()]
     return df
+
+
+def carica_ricerca() -> pd.DataFrame:
+    """Articoli scientifici in tema (nlp/ricerca.py), dal più recente. Restano fuori
+    dalla vista unificata: non sono notizie e non hanno un'urgenza."""
+    percorso = os.path.join(CARTELLA_PROCESSED, 'ricerca_articoli.csv')
+    if not os.path.exists(percorso):
+        return pd.DataFrame()
+    df = pd.read_csv(percorso, dtype=str, keep_default_na=False)
+    df = df[df['motivo_scarto'] == '']
+    df = df.assign(ong_collegate=df['ong_collegate'].map(json.loads), temi=df['temi_rilevati'])
+    return df.sort_values('data_pubblicazione', ascending=False).reset_index(drop=True)
+
+
+def filtra_ricerca(df: pd.DataFrame, temi=(), ong=(), solo_collegati: bool = True, testo: str = '') -> pd.DataFrame:
+    """Filtri della scheda Ricerca; una lista vuota non filtra."""
+    nomi = df['ong_collegate'].map(lambda c: {x['ong'] for x in c})
+    tieni = pd.Series(True, index=df.index)
+    if solo_collegati:
+        tieni &= nomi.map(bool)
+    if ong:
+        tieni &= nomi.map(lambda n: bool(n & set(ong)))
+    if temi:
+        tieni &= df['temi'].map(lambda t: bool(set(t.split('|')) & set(temi)))
+    if testo.strip():
+        tieni &= (df['titolo'] + ' ' + df['testo_completo']).str.contains(testo.strip(), case=False, regex=False)
+    return df[tieni]
 
 
 def carica_dati_unificati() -> pd.DataFrame:
