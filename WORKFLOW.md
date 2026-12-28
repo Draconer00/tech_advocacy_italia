@@ -1,6 +1,6 @@
 # Pipeline Workflow — Tech Advocacy Radar
 
-Detailed runbook for running each pipeline stage individually. For a quick start and architecture overview, see [README.md](README.md); this file only covers what the README doesn't: per-scraper notes and troubleshooting.
+Detailed runbook for running each pipeline stage individually. For a quick start and architecture overview, see [README.md](README.md); this file only covers what the README doesn't: per-scraper notes, how rules are changed and measured, publishing, troubleshooting.
 
 ---
 
@@ -12,7 +12,7 @@ Detailed runbook for running each pipeline stage individually. For a quick start
 └─────────────┘     └─────────────┘     └─────────────┘     └─────────────┘
       │                    │                   │                    │
       ▼                    ▼                   ▼                    ▼
-  35+ sources          CSV files         NER, TF-IDF,          7 analytical
+  ~45 sources          CSV files         NER, TF-IDF,          7 analytical
   RSS + Web            SQLite DB         classification,       views, human
   Auto-translate       Append-only       rules                  feedback loop
 ```
@@ -100,7 +100,7 @@ When a deadline or a status changes, the raw data keep both versions and the ana
 python nlp/text_analysis.py
 ```
 
-Processes all thirteen raw sources sequentially through the stages described in the README's [NLP Pipeline](README.md#nlp-pipeline) section. Output: `data/processed/*_analyzed.csv` (one per source) and `data/tech_advocacy.db`.
+Processes all twelve raw sources sequentially through the stages described in the README's [NLP Pipeline](README.md#nlp-pipeline) section. Output: `data/processed/*_analyzed.csv` (one per source) and `data/tech_advocacy.db`.
 
 ---
 
@@ -154,6 +154,37 @@ If a save is rejected, the dashboard lists the reasons (duplicate name, parent t
 
 ---
 
+## Step 6 — Changing and Measuring the Rules
+
+Urgency, discards and themes are rules, so every change can be measured. Three hand-labeled sets exist:
+
+| File | Labels | Used for |
+|------|--------|----------|
+| `data/utils/temi_gold_worksheet.csv` | themes, 110 documents | tuning themes. "Diritti Digitali" is used here in its old narrow sense, so it is not evaluated |
+| `data/utils/etichette_2026-12.csv` | urgency and themes, 98 documents | tuning urgency, discards and themes |
+| `export/etichette_radar_2.xlsx` (local, git-ignored) | urgency and themes, 50 documents, to be filled in | **measuring only**: never tune on it before the first measurement |
+
+The 50 documents of the second sheet are a random sample by group (shown/hidden, urgency, publisher). The radar's own answers were frozen in `export/foglio2_previsioni_radar.csv` together with the sampling weights.
+
+**When changing a rule**
+
+1. Edit the rule: `nlp/allarme.py` (urgency), `nlp/rilevanza.py` (discards), `data/utils/temi.csv` (themes).
+2. Look at which documents gain or lose a theme, or appear and disappear, before trusting the averages.
+3. Rerun and measure:
+   ```bash
+   python nlp/text_analysis.py
+   python nlp/valuta_urgenza.py
+   python nlp/valuta_temi.py --gold data/utils/temi_gold_worksheet.csv
+   python -m pytest tests
+   ```
+4. Restart the dashboard to see the result.
+
+`pytest` is a development tool: `pip install -r requirements-dev.txt`.
+
+**Labels:** urgency 1 with theme NESSUNO means "this should not appear". 3 is the relevance threshold.
+
+---
+
 ## Full Pipeline (single command)
 
 ```bash
@@ -166,7 +197,9 @@ Executes all scrapers, the NLP pipeline, and launches the dashboard in sequence.
 
 ## Automated Scheduling
 
-Same GitHub Actions workflow described in the README's [Automated Scheduling](README.md#automated-scheduling) section — daily at 02:17 UTC, results published as workflow artifacts (raw 14 days, processed 7).
+Same GitHub Actions workflow described in the README's [Automated Scheduling](README.md#automated-scheduling) section — daily at 02:17 UTC, results published as workflow artifacts (raw 14 days, processed 7). The run always uses the code on `main`: work on other branches has no effect until it is merged.
+
+A source without data shows up as a warning on the run page: check it when it repeats for several days.
 
 ---
 

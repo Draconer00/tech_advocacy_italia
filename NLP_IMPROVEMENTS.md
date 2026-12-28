@@ -1,6 +1,20 @@
-# NLP Roadmap — Tech Advocacy Radar
+# Development Roadmap — Tech Advocacy Radar
 
-Technical roadmap for improving the NLP pipeline in `nlp/text_analysis.py`. Items are ordered by implementation priority.
+Priorities of the whole project first, then the technical roadmap of the NLP pipeline (`nlp/text_analysis.py`).
+
+---
+
+## Priorities (updated 2026-12-28)
+
+| # | Goal | State |
+|---|------|-------|
+| 1 | Reliable urgency score | Rules in use. To be measured on the second label sheet (50 items, see [WORKFLOW](WORKFLOW.md#step-6--changing-and-measuring-the-rules)) |
+| 2 | Reliable themes | More precise since 2026-12-28, still weak on "Privacy e Dati" and "Piattaforme e Contenuti". *Lavoro* and *Decisioni Istituzionali* need targeted labels |
+| 3 | Linked NGO | To be redesigned after the themes, see below |
+| 4 | Early signals ("Jolly") | Planned: a few key accounts, kept apart from verified sources, see [FONTI_AGGIUNTIVE](FONTI_AGGIUNTIVE.md#early-signals-jolly) |
+| 5 | Modern, easier dashboard | Planned, together with a test with 3–5 people on real tasks |
+
+To be decided after that test: whether to keep the positioning map (largely based on hand-assigned scores) and `app/db_manager.py`.
 
 ---
 
@@ -11,9 +25,9 @@ Technical roadmap for improving the NLP pipeline in `nlp/text_analysis.py`. Item
 | NER | General-purpose Italian model (`it_core_news_md`) underperforms on legal and regulatory terminology; regulatory body names and jurisdiction-specific acronyms are frequently misclassified |
 | Geographic classification | Rule-based matching; does not handle implicit geographic references or multilingual abbreviations |
 | Urgency 1–5 | Point-based rules tuned on 98 items labeled by one person: they miss news phrased without the listed words, and accuracy on new items is still unmeasured |
-| Themes | Specific themes on hand-made labels (2026-12-28): precision 0.30 / recall 0.56 on the 91 general items, 0.79 / 0.70 on the older gold set, which was picked on borderline cases. "Privacy e Dati" and "Piattaforme e Contenuti" remain the weakest |
+| Themes | Specific themes on hand-made labels (2026-12-28): precision 0.31 / recall 0.54 on the 91 general items, 0.80 / 0.71 on the older gold set, which was picked on borderline cases. "Privacy e Dati" and "Piattaforme e Contenuti" remain the weakest |
 | Translation | Translate-then-process approach for non-Italian sources introduces information loss |
-| Topic structure | TF-IDF keywords reflect term frequency but do not capture stable thematic clusters across the corpus. Mitigated on two fronts: (a) documents are tagged against a curated theme lexicon (`data/utils/temi.csv`) with a **hybrid** matcher — exact lexical + semantic embedding (`nlp/theme_matching.py`) — persisted as `temi_rilevati`/`temi_dettaglio`; (b) an unsupervised **BERTopic discovery layer** (`nlp/topic_discovery.py`) surfaces emergent clusters *not* in the lexicon; (c) the lexicon is a **two-level registry** (8 stable macro-themes + dynamic sub-themes) so a discovered topic can be promoted to a tracked sub-theme after human review. TF-IDF itself now excludes HTML/web junk tokens. Remaining limits: new sub-themes are uncalibrated until the gold set covers them, and BERTopic topic IDs are not stable across runs (a promoted sub-theme records its source topic's keywords, not just the ID) |
+| Topic structure | TF-IDF keywords reflect term frequency but do not capture stable thematic clusters across the corpus. Mitigated on three fronts: (a) documents are tagged against a curated theme lexicon (`data/utils/temi.csv`) with a **hybrid** matcher — exact lexical + semantic embedding (`nlp/theme_matching.py`) — persisted as `temi_rilevati`/`temi_dettaglio`; (b) an unsupervised **BERTopic discovery layer** (`nlp/topic_discovery.py`) surfaces emergent clusters *not* in the lexicon; (c) the lexicon is a **two-level registry** (10 stable macro-themes + dynamic sub-themes) so a discovered topic can be promoted to a tracked sub-theme after human review. TF-IDF itself now excludes HTML/web junk tokens. Remaining limits: new sub-themes are uncalibrated until the gold set covers them, and BERTopic topic IDs are not stable across runs (a promoted sub-theme records its source topic's keywords, not just the ID) |
 
 ---
 
@@ -68,7 +82,7 @@ Incorporate structured first-person input from monitored organisations (position
 | TF-IDF keyword extraction (bilingual IT/EN stop words, HTML/web junk excluded) | Implemented |
 | Curated theme lexicon for temporal trends (`data/utils/temi.csv`) | Implemented (2026-09-20) |
 | Hybrid theme tagging (exact lexical + semantic embedding, `nlp/theme_matching.py`) | Implemented (2026-09-20) — per-theme semantic thresholds in `temi.csv` (`soglia` column), calibrated via `nlp/valuta_temi.py` |
-| Two-level theme registry (8 stable macro-themes + dynamic sub-themes; `padre`/`stato`/`dal`/`origine` columns in `temi.csv`) | Implemented (2026-09-30) — see "Topic Modelling and Dynamic Themes" above |
+| Two-level theme registry (10 stable macro-themes + dynamic sub-themes; `padre`/`stato`/`dal`/`origine` columns in `temi.csv`) | Implemented (2026-09-30) — see "Topic Modelling and Dynamic Themes" above |
 | Sub-theme threshold calibration | Planned — per-sub-theme gold labels; until then, the conservative option is `soglia = 1.0` (exact terms only) |
 | Theme gold set for objective P/R/F1 tuning | Labeled (2026-10-01): 110/129 docs, 107 evaluable. `valuta_temi.py --gold` reports micro/macro P/R/F1, exact match, per-theme TP/FP/FN, a global-threshold sweep and the best threshold per theme. First result: hybrid micro F1 0.646 vs lexical-only 0.553 (recall 0.607 vs 0.468, precision stable ~0.68). Stratified, edge-heavy sample: use it to choose thresholds, not as a corpus-wide estimate |
 | Fuzzy entity deduplication (SequenceMatcher) | Implemented |
@@ -77,6 +91,10 @@ Incorporate structured first-person input from monitored organisations (position
 | Sentiment analysis | Removed (2026-12-24) — a product-review model, misleading on legal and policy text |
 | Alert level (rules with reason, `nlp/allarme.py`) | Implemented (2026-12-24) — replaces a classifier trained on 10 labels |
 | Urgency 1–5 and discard reasons (`nlp/allarme.py`, `nlp/rilevanza.py`) | Implemented (2026-12-28) — tuned on 98 hand-made labels |
+| Umbrella theme "Diritti Digitali" (every pertinent document) | Implemented (2026-12-28) |
+| Specific themes from title and first 300 characters, institution names masked | Implemented (2026-12-28) — precision 0.20 → 0.31 and recall 0.64 → 0.54 on the 91 general items; 0.64 → 0.80 and 0.82 → 0.71 on the gold set. Chosen on these same labels, so optimistic |
+| Cross-cutting themes *Lavoro*, *Decisioni Istituzionali* (exact terms at the start of a word) | Implemented (2026-12-28) — accuracy not measured yet |
+| Local translation EN/DE/FR → IT (`utils/traduzione.py`) | Implemented (2026-12-24) |
 | English seed terms in `temi.csv` | Implemented (2026-12-24) — hybrid micro F1 on the gold set 0.660 → 0.709 (recall 0.626 → 0.776) |
 | Linked NGO | Planned — redesign, see above |
 | Gazzetta Ufficiale / CJEU NLP integration | Implemented (2026-08-31) |

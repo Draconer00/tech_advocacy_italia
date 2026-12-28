@@ -8,7 +8,7 @@ An open-source civic intelligence platform for monitoring digital rights, privac
 
 Tech Advocacy Radar aggregates and semantically analyses public-interest documents from institutional regulators, civil society organisations, and news sources. It transforms heterogeneous raw text into a structured, queryable knowledge base and presents the results through an interactive dashboard designed for journalists, researchers, policy professionals, and activists.
 
-The system monitors over 35 sources continuously, processes documents in Italian and English, and provides seven analytical views (plus a static HTML export for sharing) including network visualisation, geographic classification, temporal trend analysis, a two-dimensional positioning map, and an unsupervised topic-discovery view.
+The system monitors about 45 sources every day (institutions, NGOs, authoritative press, professional commentary), translates English, German and French feeds into Italian locally, and provides seven analytical views (plus a static HTML export for sharing) including network visualisation, geographic classification, temporal trend analysis, a two-dimensional positioning map, and an unsupervised topic-discovery view.
 
 ---
 
@@ -54,8 +54,12 @@ tech_advocacy_italia/
 │   ├── processed/             ← NLP-enriched CSV + SQLite database (git-ignored)
 │   └── utils/                 ← config (tracked): nlp_blacklist.csv, feeds.csv (RSS registry), temi.csv (theme registry),
 │                                 temi_gold_worksheet.csv + GOLD_ISTRUZIONI.md (theme gold set and labeling guide),
-│                                 etichette_2026-12.csv (98 news items rated by hand)
+│                                 etichette_2026-12.csv (98 news items rated by hand: urgency and themes)
 │
+├── utils/
+│   ├── archivio.py            ← append-only merge with the private archive
+│   └── traduzione.py          ← local EN/DE/FR → IT translation (Opus-MT)
+├── tests/                     ← pytest: archive, labels, themes, urgency, scrapers, translation
 ├── run_pipeline.py            ← Single-command full pipeline execution
 └── requirements.txt
 ```
@@ -94,7 +98,7 @@ Each document is processed through the following stages:
 3. **TF-IDF keyword extraction** — corpus-wide vectorisation (scikit-learn), top keywords per document; stop words cover both Italian and English since some monitored NGOs (EFF, noyb, etc.) publish in English
 4. **Geographic classification** — rule-based: for institutions, the area of the issuing body; for NGOs, press and feeds, the area cited most in the text (whole words), falling back to the area of the source
 5. **Deduplication** — one document per URL (latest version, translated if available). Similar but distinct acts are kept. Entities within a document are merged with `SequenceMatcher` at threshold 0.85
-6. **Thematic tagging (hybrid)** — specific themes are looked for only in the title and the first 300 characters, with the names of institutions masked ("Garante Privacy"); a term mentioned further on only gives the umbrella theme. each document is tagged with digital-rights themes using a curated lexicon (`data/utils/temi.csv`): an **exact** substring match (deterministic; acronyms written in UPPERCASE, such as `AI` or `NIS2`, match only as whole words) plus a **semantic** embedding match (sentence-transformers cosine ≥ threshold) that recovers synonyms, paraphrases, and other languages the literal match misses. Method (`esatto`/`semantico`/`da_sottotema`), score, and matched seed term are stored per tag so the classification stays auditable. Themes are organised in two levels (macro-themes and sub-themes) — see [Themes and Sub-themes](#themes-and-sub-themes)
+6. **Thematic tagging (hybrid)** — specific themes are looked for only in the title and the first 300 characters, with the names of institutions masked ("Garante Privacy"); a term mentioned further on only gives the umbrella theme. Each document is tagged using a curated lexicon (`data/utils/temi.csv`): an **exact** match at the start of a word (deterministic: `sorveglian` finds "sorveglianza", `fined` does not match "undefined"; acronyms written in UPPERCASE, such as `AI` or `NIS2`, match only as whole words) plus a **semantic** embedding match (sentence-transformers cosine ≥ threshold) that recovers synonyms, paraphrases, and other languages the literal match misses. Method (`esatto`/`semantico`/`da_sottotema`/`tema_ampio`), score, and matched seed term are stored per tag so the classification stays auditable. Themes are organised in two levels (macro-themes and sub-themes) — see [Themes and Sub-themes](#themes-and-sub-themes)
 7. **Urgency 1–5** — rules (`nlp/allarme.py`): starts from 2 and adds or removes points for publisher (NGO), surveillance, vulnerable people, new laws, bans, size of the fine and deadlines. 3 and above is relevant. The signals are stored with the score. Weights were hand-picked on 98 labeled items, so measured accuracy is optimistic
 8. **Discard** — rules (`nlp/rilevanza.py`): greetings and offers, formal acts, excluded sources, no theme. Nothing is deleted: discarded documents stay in the archive and are listed, with the reason, in the dashboard's Metodo tab
 
@@ -136,6 +140,7 @@ topic_discovery.py (BERTopic)  →  topic compared with existing themes  →  op
 - **Retroactive by design.** Processed data is regenerated from the append-only raw archive on every run, so a new sub-theme is applied to the whole history, not only to new documents. The dashboard shows each sub-theme's introduction date, so the reader knows that the earlier part of its trend was reconstructed after the fact.
 - **BERTopic proposes, a person decides.** Topics are statistical and can shift between runs; nothing enters the registry without explicit human approval.
 - **New sub-themes are uncalibrated.** Their default threshold (0.55) has not been measured against labeled data. Starting at `1.0` (exact terms only) is the conservative choice until the gold set covers them.
+- **Test new terms before saving them.** A term is also a semantic seed, so a generic one pulls in unrelated documents: on 2026-12-28 adding `europol` let in about 100 EU budget acts.
 - **The gold set is labeled with macro-themes only.** When evaluating, a sub-theme prediction counts as a prediction of its parent.
 
 ---
@@ -152,13 +157,14 @@ The Streamlit dashboard provides seven analytical views plus a methodology tab. 
 
 | Tab | Description |
 |-----|-------------|
-| Home Radar | Rolling overview across **all** processed sources with urgency-coded document feed, correction interface, filters by source category (see below), source, geography, urgency and time window, and a per-source raw-feed preview (titles from `data/raw/*_sample.csv`, shown even for sources not yet processed by the NLP pipeline) |
+| Panoramica | Rolling overview across **all** processed sources with urgency-coded document feed, correction interface, filters by source category (see below), source, geography, urgency and time window, and a per-source raw-feed preview (titles from `data/raw/*_sample.csv`, shown even for sources not yet processed by the NLP pipeline) |
 | Campagne ONG | Aggregated feed from all monitored civil society organisations, plus a form to manually add NGO documents (statements, testimony) that aren't published via RSS |
 | Geografia | Geographic scope of every document across all sources, by content type and collection channel, with the full document list |
-| Network Temi | Force-directed graph: NGOs → focus topics → recent documents, with an editable curated keyword profile per NGO to improve topic matching |
-| Mappa Posizionamento | 2D Cartesian map: Italy↔Global (X) × Technical↔Legal (Y) |
-| Analisi Temporale | Monthly document volume and **theme trends over time** — themes are matched against a curated lexicon (`data/utils/temi.csv`: Privacy, AI, Surveillance, …) rather than raw TF-IDF tokens, so the trend lines track meaningful topics instead of frequent-but-noisy words. A selector switches between macro-themes, sub-themes or both; each sub-theme shows its introduction date |
+| Network temi | Force-directed graph: NGOs → focus topics → recent documents, with an editable curated keyword profile per NGO to improve topic matching |
+| Posizionamento | 2D Cartesian map: Italy↔Global (X) × Technical↔Legal (Y) |
+| Temi nel tempo | Monthly document volume and **theme trends over time** — themes are matched against a curated lexicon (`data/utils/temi.csv`: Privacy, AI, Surveillance, …) rather than raw TF-IDF tokens, so the trend lines track meaningful topics instead of frequent-but-noisy words. A selector switches between macro-themes, sub-themes or both; each sub-theme shows its introduction date |
 | Topic Emergenti | **Unsupervised topic discovery** (BERTopic): clusters the corpus into emergent topics *not* defined in the lexicon, with distinctive keywords, example documents, and monthly trends. Explicitly exploratory (statistical, may shift between runs) and kept distinct from the curated theme trends; each topic is compared with the existing themes (already covered / sub-theme candidate / outside the lexicon), and the operator can **promote a topic to a sub-theme** or edit/retire sub-themes directly from this tab (validated, with backup). Report generated offline by `nlp/topic_discovery.py` |
+| Metodo | How the data are produced, and the list of discarded documents with the reason |
 
 ### Source categories (facts vs. opinion)
 
