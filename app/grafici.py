@@ -8,6 +8,8 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 
+from nlp.allarme import SOGLIA_IMPORTANTE
+
 try:
     from . import tema
     from .tema import COLORI
@@ -25,13 +27,13 @@ def _asse_mesi(fig: go.Figure) -> go.Figure:
 
 
 def timeline_giornaliera(df: pd.DataFrame) -> go.Figure:
-    """Eventi per giorno: in rosso la quota con allarme alto (livello 3)."""
+    """Eventi per giorno: in rosso la quota con urgenza 4 o 5."""
     d = df.dropna(subset=['data']).copy()
-    d['serie'] = (d['livello_allarme'].fillna(1) >= 3).map({True: 'Allarme alto', False: 'Altri documenti'})
+    d['serie'] = (d['livello_allarme'].fillna(1) >= SOGLIA_IMPORTANTE).map({True: 'Urgenza 4-5', False: 'Altri documenti'})
     g = d.groupby(['data', 'serie']).size().reset_index(name='conteggio')
     fig = px.bar(g, x='data', y='conteggio', color='serie', barmode='stack',
-                 category_orders={'serie': ['Altri documenti', 'Allarme alto']},
-                 color_discrete_map={'Altri documenti': COLORI['accent'], 'Allarme alto': COLORI['alarm']},
+                 category_orders={'serie': ['Altri documenti', 'Urgenza 4-5']},
+                 color_discrete_map={'Altri documenti': COLORI['accent'], 'Urgenza 4-5': COLORI['alarm']},
                  labels={'data': '', 'conteggio': 'Documenti', 'serie': ''})
     fig.update_traces(hovertemplate='%{x|%d/%m/%Y}<br>%{y} documenti<extra>%{fullData.name}</extra>')
     fig.update_xaxes(type='date', tickformat='%d/%m')

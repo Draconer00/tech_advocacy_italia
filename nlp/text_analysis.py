@@ -1,8 +1,8 @@
 """
 Pipeline NLP del progetto: legge i CSV grezzi prodotti dagli scraper e li
 arricchisce con pulizia del testo, NER, keyword TF-IDF, classificazione
-geografica, deduplicazione (per url), temi e un livello di allarme a regole
-(nlp/allarme.py). L'output va in
+geografica, deduplicazione (per url), temi e urgenza e motivo di scarto a
+regole (nlp/allarme.py, nlp/rilevanza.py). L'output va in
 `data/processed/*_analyzed.csv` e nella tabella SQLite `provvedimenti_analyzed`.
 """
 import os
@@ -42,10 +42,14 @@ if _ROOT not in sys.path:
 from utils.logger_config import setup_logger
 from scrapers.scraper_gpdp import estrai_data_pubblicazione
 from nlp.deduplication import deduplica_dataframe, get_embedding_model
-from nlp.allarme import valuta_allarme
+from nlp.allarme import valuta_urgenza
+from nlp.rilevanza import motivo_scarto
 from nlp.theme_matching import carica_temi, rileva_temi_batch, serializza
 
 logger = setup_logger(__name__)
+
+# Nel feed delle ONG ci sono anche un'istituzione e un monitoraggio normativo.
+NON_ONG = {'Istituzione Europea', 'Monitoraggio Normativo'}
 
 # ==============================================
 # LAZY LOADING MODELLI PESANTI
@@ -497,7 +501,8 @@ def processa_dataframe(df: pd.DataFrame, fonte_nome: str, area: str | None = Non
     # ogni match: la classificazione resta ispezionabile (regola CLAUDE.md).
     try:
         temi = carica_temi()
-        matches = rileva_temi_batch(df['testo_completo'].tolist(), temi, get_embedding_model())
+        matches = rileva_temi_batch(df['testo_completo'].tolist(), temi, get_embedding_model(),
+                                    titoli=df['titolo'].tolist())
         serial = [serializza(m) for m in matches]
         df['temi_rilevati'] = [s[0] for s in serial]
         df['temi_dettaglio'] = [s[1] for s in serial]
@@ -509,11 +514,16 @@ def processa_dataframe(df: pd.DataFrame, fonte_nome: str, area: str | None = Non
         df['temi_rilevati'] = ''
         df['temi_dettaglio'] = ''
 
-    # A regole: dipende dai temi, quindi va dopo. Il motivo resta nel CSV.
-    allarme = [valuta_allarme(str(t), x, m)
-               for t, x, m in zip(df['titolo'], df['testo_completo'], df['temi_rilevati'])]
-    df['livello_allarme'] = [a[0] for a in allarme]
-    df['allarme_motivo'] = [a[1] for a in allarme]
+    # A regole. I motivi restano nel CSV; i documenti scartati non vengono cancellati.
+    vuota = pd.Series('', index=df.index)
+    scadenze = df.get('scadenza', vuota).fillna('').astype(str)
+    ong = df.get('tipo_organizzazione', vuota).fillna('').map(lambda t: bool(t) and t not in NON_ONG)
+    urgenza = [valuta_urgenza(str(t), x, o, s)
+               for t, x, o, s in zip(df['titolo'], df['testo_completo'], ong, scadenze)]
+    df['livello_allarme'] = [u[0] for u in urgenza]
+    df['allarme_motivo'] = [u[1] for u in urgenza]
+    df['motivo_scarto'] = [motivo_scarto(str(t), m, str(f)) for t, m, f in
+                           zip(df['titolo'], df['temi_rilevati'], df.get('nome_testata', vuota))]
 
     logger.info("Completata analisi %s", fonte_nome)
     return df
@@ -528,13 +538,15 @@ def main() -> None:
     fonti = [
         {'nome': 'Garante Privacy GPDP', 'file_raw': 'gpdp_sample.csv',       'file_processed': 'gpdp_analyzed.csv', 'area': 'Italia'},
         {'nome': 'ONG RSS',              'file_raw': 'ong_sample.csv',         'file_processed': 'ong_analyzed.csv'},
-        {'nome': 'GNews',                'file_raw': 'gnews_sample.csv',       'file_processed': 'gnews_analyzed.csv'},
         {'nome': 'RSS Unione Europea',   'file_raw': 'rss_eu_sample.csv',      'file_processed': 'rss_eu_analyzed.csv', 'area': 'Europa'},
         {'nome': 'AGCOM',                'file_raw': 'agcom_sample.csv',       'file_processed': 'agcom_analyzed.csv', 'area': 'Italia'},
         {'nome': 'Tech News Italia',     'file_raw': 'tech_news_sample.csv',   'file_processed': 'tech_news_analyzed.csv'},
         {'nome': 'Parlamento Europeo',   'file_raw': 'eu_parl_sample.csv',     'file_processed': 'eu_parl_analyzed.csv', 'area': 'Europa'},
         {'nome': 'Gazzetta Ufficiale',   'file_raw': 'gazzetta_ufficiale_sample.csv', 'file_processed': 'gazzetta_ufficiale_analyzed.csv'},
         {'nome': 'CJEU',                 'file_raw': 'cjeu_sample.csv',        'file_processed': 'cjeu_analyzed.csv', 'area': 'Europa'},
+        {'nome': 'Consultazioni UE',     'file_raw': 'consultazioni_ue_sample.csv', 'file_processed': 'consultazioni_ue_analyzed.csv', 'area': 'Europa'},
+        {'nome': 'EUR-Lex',              'file_raw': 'eurlex_sample.csv',      'file_processed': 'eurlex_analyzed.csv', 'area': 'Europa'},
+        {'nome': 'Parlamento italiano',  'file_raw': 'senato_sample.csv',      'file_processed': 'senato_analyzed.csv', 'area': 'Italia'},
         {'nome': 'Blog/Newsletter',      'file_raw': 'feeds_sample.csv',       'file_processed': 'feeds_analyzed.csv'},
     ]
 

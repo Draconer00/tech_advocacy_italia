@@ -26,33 +26,64 @@ if CARTELLA_ROOT not in sys.path:
 from scrapers.scraper_ong import PROFILI_ONG  # noqa: E402
 from utils.feedback_schema import load_feedback  # noqa: E402
 from utils.ong_manual_entries import carica_documenti_manuali  # noqa: E402
-from nlp.theme_matching import carica_temi as carica_temi_registro, carica_registro_temi  # noqa: E402
+from nlp.allarme import SOGLIA_IMPORTANTE  # noqa: E402
+from nlp.theme_matching import TEMA_GENERALE, carica_temi as carica_temi_registro, carica_registro_temi  # noqa: E402
 
 log = logging.getLogger(__name__)
 
 CARTELLA_PROCESSED = os.path.join(CARTELLA_ROOT, 'data', 'processed')
 CARTELLA_RAW = os.path.join(CARTELLA_ROOT, 'data', 'raw')
 PERCORSO_FEEDBACK = os.path.join(CARTELLA_PROCESSED, 'training_data_feedback.csv')
+PERCORSO_ETICHETTE = os.path.join(CARTELLA_ROOT, 'data', 'utils', 'etichette_2026-12.csv')
 PERCORSO_POSIZIONI_ONG = os.path.join(CARTELLA_PROCESSED, 'ong_posizioni_permanenti.csv')
 
 
-def _leggi_processed(nome_file: str) -> pd.DataFrame:
+def _leggi_etichette() -> pd.DataFrame:
+    """Notizie valutate a mano (url -> urgenza, temi): prevalgono sulle regole."""
+    if not os.path.exists(PERCORSO_ETICHETTE):
+        return pd.DataFrame(columns=['url', 'urgenza', 'temi'])
+    return pd.read_csv(PERCORSO_ETICHETTE, dtype=str, keep_default_na=False)
+
+
+def _leggi_processed(nome_file: str, scarti: bool = False) -> pd.DataFrame:
+    """Un file processato senza i documenti scartati (nlp/rilevanza.py),
+    oppure solo quelli se `scarti`."""
     percorso = os.path.join(CARTELLA_PROCESSED, f'{nome_file}.csv')
-    return pd.read_csv(percorso) if os.path.exists(percorso) else pd.DataFrame()
+    if not os.path.exists(percorso):
+        return pd.DataFrame()
+    df = pd.read_csv(percorso)
+    if 'motivo_scarto' not in df.columns or 'url' not in df.columns:
+        return pd.DataFrame() if scarti else df
+    df['motivo_scarto'] = df['motivo_scarto'].astype(object)
+    et = _leggi_etichette()
+    a_mano = (et['urgenza'] == '1') & (et['temi'] == 'NESSUNO')
+    df.loc[df['url'].isin(et.loc[~a_mano, 'url']), 'motivo_scarto'] = None
+    df.loc[df['url'].isin(et.loc[a_mano, 'url']), 'motivo_scarto'] = 'Scartato a mano'
+    return df[df['motivo_scarto'].notna() == scarti].reset_index(drop=True)
+
+
+def carica_scarti() -> pd.DataFrame:
+    """Documenti raccolti ma non mostrati, con il motivo."""
+    parti = []
+    for nome in [f[0] for f in FONTI_UNIFICATE] + ['feeds_analyzed', 'ong_analyzed']:
+        df = _leggi_processed(nome, scarti=True)
+        if not df.empty:
+            df['fonte'] = df.get('nome_testata', df.get('nome_organizzazione', nome.replace('_analyzed', '')))
+            parti.append(df[['data_pubblicazione', 'fonte', 'titolo', 'motivo_scarto', 'url']])
+    if not parti:
+        return pd.DataFrame(columns=['data_pubblicazione', 'fonte', 'titolo', 'motivo_scarto', 'url'])
+    return pd.concat(parti).sort_values('data_pubblicazione', ascending=False).reset_index(drop=True)
 
 
 # --- LOADER PER FONTE --------------------------------------------------------
 def carica_dati_ong() -> pd.DataFrame:
     """ONG analizzate dal NLP (fallback: grezze) + documenti inseriti a mano."""
-    for percorso in [os.path.join(CARTELLA_PROCESSED, 'ong_analyzed.csv'),
-                     os.path.join(CARTELLA_RAW, 'ong_sample.csv')]:
-        if os.path.exists(percorso):
-            df = pd.read_csv(percorso)
-            df_manuali = carica_documenti_manuali()
-            if not df_manuali.empty:
-                df = pd.concat([df, df_manuali], ignore_index=True)
-            return df
-    return pd.DataFrame()
+    df = _leggi_processed('ong_analyzed')
+    grezzo = os.path.join(CARTELLA_RAW, 'ong_sample.csv')
+    if df.empty and os.path.exists(grezzo):
+        df = pd.read_csv(grezzo)
+    df_manuali = carica_documenti_manuali()
+    return pd.concat([df, df_manuali], ignore_index=True) if not df_manuali.empty else df
 
 
 def _lista_da_stringa(x):
@@ -69,13 +100,6 @@ def _lista_da_stringa(x):
 
 def carica_dati_garante() -> pd.DataFrame:
     return _leggi_processed('gpdp_analyzed')
-
-
-def carica_dati_gnews() -> pd.DataFrame:
-    df = _leggi_processed('gnews_analyzed')
-    if not df.empty:
-        df['fonte'] = 'GNews'
-    return df
 
 
 def carica_dati_rss_eu() -> pd.DataFrame:
@@ -100,6 +124,18 @@ def carica_dati_gazzetta_ufficiale() -> pd.DataFrame:
 
 def carica_dati_cjeu() -> pd.DataFrame:
     return _leggi_processed('cjeu_analyzed')
+
+
+def carica_dati_consultazioni_ue() -> pd.DataFrame:
+    return _leggi_processed('consultazioni_ue_analyzed')
+
+
+def carica_dati_eurlex() -> pd.DataFrame:
+    return _leggi_processed('eurlex_analyzed')
+
+
+def carica_dati_senato() -> pd.DataFrame:
+    return _leggi_processed('senato_analyzed')
 
 
 def carica_dati_feeds() -> pd.DataFrame:
@@ -129,13 +165,15 @@ def carica_topic_emergenti() -> tuple[pd.DataFrame, pd.DataFrame]:
 # invisibili nella Panoramica.
 FONTI_UNIFICATE: list[tuple[str, str, str, str, str, str | None]] = [
     ('gpdp_analyzed',               'Garante Privacy',    'Provvedimento',  'Ufficiale', 'Garante Privacy',       None),
-    ('gnews_analyzed',              'GNews',              'Articolo',       'Stampa',    'Google News',           'fonte_articolo'),
     ('rss_eu_analyzed',             'Regolatori UE',      'Comunicato',     'Ufficiale', 'Istituzioni UE',        'ente_origine'),
     ('agcom_analyzed',              'AGCOM',              'Documento',      'Ufficiale', 'AGCOM',                 None),
     ('tech_news_analyzed',          'Tech News',          'Articolo',       'Stampa',    'Testate tech',          'nome_testata'),
     ('eu_parl_analyzed',            'Parlamento UE',      'Atto',           'Ufficiale', 'Parlamento UE',         'sotto_fonte'),
     ('gazzetta_ufficiale_analyzed', 'Gazzetta Ufficiale', 'Atto normativo', 'Ufficiale', 'Gazzetta Ufficiale',    'serie'),
     ('cjeu_analyzed',               'CJEU',               'Sentenza',       'Ufficiale', 'Corte di Giustizia UE', None),
+    ('consultazioni_ue_analyzed',   'Consultazioni UE',   'Consultazione',  'Ufficiale', 'Consultazioni UE',      None),
+    ('eurlex_analyzed',             'EUR-Lex',            'Atto UE',        'Ufficiale', 'EUR-Lex',               None),
+    ('senato_analyzed',             'Parlamento italiano', 'Disegno di legge', 'Ufficiale', 'Parlamento italiano', None),
 ]
 # I feed hanno fonti di natura diversa nello stesso file: etichetta e categoria
 # si derivano per riga da tipo_fonte/trust_tier. Le ONG usano come fonte il nome
@@ -194,19 +232,32 @@ def _riga_unificata(row, fonte: str, tipo: str, categoria: str, canale: str, sot
     }
 
 
+def _con_tema_ampio(temi: str) -> str:
+    """Temi scelti a mano, più il tema ampio che spetta a ogni notizia pertinente."""
+    if temi in ('', 'NESSUNO'):
+        return ''
+    return temi if TEMA_GENERALE in temi.split('|') else f'{temi}|{TEMA_GENERALE}'
+
+
 def _applica_correzioni(df: pd.DataFrame) -> pd.DataFrame:
     """Le correzioni dell'operatore (per titolo, l'ultima vince) prevalgono sulle regole."""
     fb = load_feedback(PERCORSO_FEEDBACK)
-    if fb.empty:
-        return df
     fb = fb[fb['errore_segnalato'].astype(str).str.lower().isin(['true', '1'])]
     titoli = df['titolo'].astype(str).str.strip()
 
-    corretto = pd.to_numeric(fb['livello_allarme_corretto'], errors='coerce').clip(1, 3)
+    corretto = pd.to_numeric(fb['livello_allarme_corretto'], errors='coerce').clip(1, 5)
     cambiati = corretto.notna() & (corretto != pd.to_numeric(fb['livello_allarme'], errors='coerce'))
     livelli = titoli.map(dict(zip(fb.loc[cambiati, 'titolo'].astype(str).str.strip(), corretto[cambiati])))
     df.loc[livelli.notna(), 'livello_allarme'] = livelli[livelli.notna()]
     df.loc[livelli.notna(), 'allarme_motivo'] = 'Corretto a mano'
+
+    et = _leggi_etichette().drop_duplicates('url', keep='last').set_index('url')
+    valutati = df['url'].isin(et.index)
+    if valutati.any():
+        urls = df.loc[valutati, 'url']
+        df.loc[valutati, 'livello_allarme'] = pd.to_numeric(urls.map(et['urgenza'])).to_numpy()
+        df.loc[valutati, 'allarme_motivo'] = 'Valutato a mano'
+        df.loc[valutati, 'temi'] = urls.map(et['temi']).map(_con_tema_ampio).to_numpy()
 
     aree = fb[fb['categoria_corretta'].isin(['Italia', 'Europa', 'USA / Internazionale', 'Asia'])]
     nuove = titoli.map(dict(zip(aree['titolo'].astype(str).str.strip(), aree['categoria_corretta'])))
@@ -273,9 +324,10 @@ def filtra_master(df_master: pd.DataFrame, giorni: int, categorie=None, fonti=No
 # --- DATI GREZZI PER FONTE -----------------------------------------------------
 FONTI_RAW_CSV: dict[str, str] = {
     "Garante Privacy (GPDP)": "gpdp", "AGCOM": "agcom", "ONG e Società Civile": "ong",
-    "GNews": "gnews", "RSS Regolatori Europei": "rss_eu", "Tech News Italiane": "tech_news",
+    "RSS Regolatori Europei": "rss_eu", "Tech News Italiane": "tech_news",
     "Parlamento Europeo": "eu_parl", "Gazzetta Ufficiale": "gazzetta_ufficiale",
-    "CJEU (Corte di Giustizia UE)": "cjeu", "Blog e Newsletter": "feeds",
+    "CJEU (Corte di Giustizia UE)": "cjeu", "Consultazioni UE": "consultazioni_ue",
+    "EUR-Lex": "eurlex", "Parlamento italiano": "senato", "Blog e Newsletter": "feeds",
 }
 
 
@@ -309,10 +361,12 @@ def _estrai_data_pubblicazione(df: pd.DataFrame) -> pd.Series:
 def carica_dati_per_analisi_temporale() -> pd.DataFrame:
     """Unifica tutti i dataset in un formato standard per l'analisi temporale."""
     fonti_config = [
-        (carica_dati_garante(), 'GPDP'), (carica_dati_ong(), 'ONG'), (carica_dati_gnews(), 'GNews'),
+        (carica_dati_garante(), 'GPDP'), (carica_dati_ong(), 'ONG'),
         (carica_dati_rss_eu(), 'EU RSS'), (carica_dati_tech_news(), 'Tech News'),
         (carica_dati_eu_parl(), 'Parlamento EU'), (carica_dati_agcom(), 'AGCOM'),
         (carica_dati_gazzetta_ufficiale(), 'Gazzetta Ufficiale'), (carica_dati_cjeu(), 'CJEU'),
+        (carica_dati_consultazioni_ue(), 'Consultazioni UE'), (carica_dati_eurlex(), 'EUR-Lex'),
+        (carica_dati_senato(), 'Parlamento italiano'),
         (carica_dati_feeds(), 'Blog/Newsletter'),
     ]
     blocchi = []
@@ -605,7 +659,7 @@ def costruisci_grafo(df_ong: pd.DataFrame, fonti_generaliste: dict[str, pd.DataF
     df['data_pubblicazione'] = pd.to_datetime(df['data_pubblicazione'], errors='coerce',
                                               format='mixed', utc=True).dt.date
     df['livello_allarme'] = pd.to_numeric(df['livello_allarme'], errors='coerce').fillna(1)
-    for _, n in df[(df['data_pubblicazione'] >= soglia) | (df['livello_allarme'] >= 3)].iterrows():
+    for _, n in df[(df['data_pubblicazione'] >= soglia) | (df['livello_allarme'] >= SOGLIA_IMPORTANTE)].iterrows():
         titolo = str(n['titolo'])[:50] + "..."
         ancora = correzioni.get(str(n['titolo']).strip())
         ancora = ancora if ancora in G else None
@@ -627,7 +681,7 @@ def costruisci_grafo(df_ong: pd.DataFrame, fonti_generaliste: dict[str, pd.DataF
         df_f['data_pubblicazione'] = pd.to_datetime(df_f.get('data_pubblicazione'), errors='coerce',
                                                     format='mixed', utc=True).dt.date
         df_f['livello_allarme'] = pd.to_numeric(df_f.get('livello_allarme', 1), errors='coerce').fillna(1)
-        for _, n in df_f[(df_f['data_pubblicazione'] >= soglia) | (df_f['livello_allarme'] >= 3)].iterrows():
+        for _, n in df_f[(df_f['data_pubblicazione'] >= soglia) | (df_f['livello_allarme'] >= SOGLIA_IMPORTANTE)].iterrows():
             titolo_raw = str(n.get('titolo', '')).strip()
             if not titolo_raw:
                 continue
@@ -674,4 +728,4 @@ def ong_come_unificato(df_ong: pd.DataFrame) -> pd.DataFrame:
              for _, r in df_ong.iterrows()]
     df = pd.DataFrame(righe)
     df['data'] = pd.to_datetime(df['data'], errors='coerce', format='mixed', utc=True).dt.date
-    return df
+    return _applica_correzioni(df)

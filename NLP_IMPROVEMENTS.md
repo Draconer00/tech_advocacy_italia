@@ -10,7 +10,8 @@ Technical roadmap for improving the NLP pipeline in `nlp/text_analysis.py`. Item
 |-----------|-------------|
 | NER | General-purpose Italian model (`it_core_news_md`) underperforms on legal and regulatory terminology; regulatory body names and jurisdiction-specific acronyms are frequently misclassified |
 | Geographic classification | Rule-based matching; does not handle implicit geographic references or multilingual abbreviations |
-| Alert level | Keyword rules on the title: they miss news phrased without those words and cannot judge severity |
+| Urgency 1–5 | Point-based rules tuned on 98 items labeled by one person: they miss news phrased without the listed words, and accuracy on new items is still unmeasured |
+| Themes | Specific themes on hand-made labels (2026-12-28): precision 0.30 / recall 0.56 on the 91 general items, 0.79 / 0.70 on the older gold set, which was picked on borderline cases. "Privacy e Dati" and "Piattaforme e Contenuti" remain the weakest |
 | Translation | Translate-then-process approach for non-Italian sources introduces information loss |
 | Topic structure | TF-IDF keywords reflect term frequency but do not capture stable thematic clusters across the corpus. Mitigated on two fronts: (a) documents are tagged against a curated theme lexicon (`data/utils/temi.csv`) with a **hybrid** matcher — exact lexical + semantic embedding (`nlp/theme_matching.py`) — persisted as `temi_rilevati`/`temi_dettaglio`; (b) an unsupervised **BERTopic discovery layer** (`nlp/topic_discovery.py`) surfaces emergent clusters *not* in the lexicon; (c) the lexicon is a **two-level registry** (8 stable macro-themes + dynamic sub-themes) so a discovered topic can be promoted to a tracked sub-theme after human review. TF-IDF itself now excludes HTML/web junk tokens. Remaining limits: new sub-themes are uncalibrated until the gold set covers them, and BERTopic topic IDs are not stable across runs (a promoted sub-theme records its source topic's keywords, not just the ID) |
 
@@ -75,6 +76,7 @@ Incorporate structured first-person input from monitored organisations (position
 | Geographic classification | Implemented |
 | Sentiment analysis | Removed (2026-12-24) — a product-review model, misleading on legal and policy text |
 | Alert level (rules with reason, `nlp/allarme.py`) | Implemented (2026-12-24) — replaces a classifier trained on 10 labels |
+| Urgency 1–5 and discard reasons (`nlp/allarme.py`, `nlp/rilevanza.py`) | Implemented (2026-12-28) — tuned on 98 hand-made labels |
 | English seed terms in `temi.csv` | Implemented (2026-12-24) — hybrid micro F1 on the gold set 0.660 → 0.709 (recall 0.626 → 0.776) |
 | Linked NGO | Planned — redesign, see above |
 | Gazzetta Ufficiale / CJEU NLP integration | Implemented (2026-08-31) |

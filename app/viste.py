@@ -23,6 +23,8 @@ except ImportError:
     import grafici
     from tema import esc, fmt_int
 
+from nlp.allarme import SOGLIA_IMPORTANTE  # noqa: E402
+
 
 # --- BLOCCHI -----------------------------------------------------------------
 @dataclass
@@ -87,12 +89,12 @@ def filtri_attivi(voci: list[tuple[str, str]]) -> Pannello:
 # --- MASTHEAD ----------------------------------------------------------------
 def masthead(df_master: pd.DataFrame, stamp: str) -> Html:
     ultimi7 = int((df_master['data'] >= (datetime.now().date() - pd.Timedelta(days=7))).sum())
-    alto = int((df_master['livello_allarme'] >= 3).sum())
+    alto = int((df_master['livello_allarme'] >= SOGLIA_IMPORTANTE).sum())
     date = pd.to_datetime(df_master['data'], errors='coerce').dropna()
     periodo = f"{date.min():%d/%m/%Y} – {date.max():%d/%m/%Y}" if not date.empty else 'n.d.'
     kpis = [(fmt_int(len(df_master)), 'documenti analizzati'),
             (fmt_int(df_master['fonte'].nunique()), 'fonti monitorate'),
-            (fmt_int(alto), 'con allarme alto (livello 3)', 'alto'),
+            (fmt_int(alto), 'con urgenza 4 o 5', 'alto'),
             (fmt_int(ultimi7), 'pubblicati negli ultimi 7 giorni'),
             (periodo, 'periodo coperto', 'small')]
     return Html(tema.rd(tema.masthead(stamp, kpis)))
@@ -103,7 +105,7 @@ def testata_home() -> Html:
     return Html(tema.rd(tema.sec_head(
         'Home Radar', 'Panoramica generale',
         'Volume dei documenti raccolti nel tempo e ultime uscite, da tutte le fonti processate. '
-        'In rosso i documenti con allarme alto: sanzioni, violazioni di dati, divieti, azioni legali.')))
+        'In rosso i documenti con urgenza 4 o 5.')))
 
 
 def vista_home(df: pd.DataFrame, dati_raw: dict) -> list:
@@ -127,7 +129,7 @@ def vista_home(df: pd.DataFrame, dati_raw: dict) -> list:
             df[['data', 'categoria', 'fonte', 'tipo', 'titolo', 'livello_allarme']].head(50),
             formati={'data': 'data'},
             etichette={'data': 'Data', 'categoria': 'Categoria', 'fonte': 'Fonte', 'tipo': 'Tipo',
-                       'titolo': 'Titolo', 'livello_allarme': 'Allarme'})]),
+                       'titolo': 'Titolo', 'livello_allarme': 'Urgenza'})]),
     ]
     if dati_raw:
         blocchi.append(Pannello(
@@ -213,7 +215,7 @@ def vista_geo(df: pd.DataFrame, ordine_tipi: list[str]) -> list:
             df[['data', 'categoria', 'fonte', 'tipo', 'ambito_geografico', 'titolo', 'livello_allarme']],
             formati={'data': 'data'},
             etichette={'data': 'Data', 'categoria': 'Categoria', 'fonte': 'Fonte', 'tipo': 'Tipo',
-                       'ambito_geografico': 'Area', 'titolo': 'Titolo', 'livello_allarme': 'Allarme'})]),
+                       'ambito_geografico': 'Area', 'titolo': 'Titolo', 'livello_allarme': 'Urgenza'})]),
     ]
 
 
@@ -224,7 +226,7 @@ def testata_network() -> Html:
                       'Ogni ONG è collegata ai temi del suo profilo e alle notizie che ha pubblicato. '
                       'Le notizie di altre fonti si agganciano al tema con più parole chiave in comune; '
                       'sotto la soglia minima restano fuori dal grafo, per non inventare associazioni deboli. '
-                      'Sono incluse le notizie degli ultimi 30 giorni o con allarme alto.')
+                      'Sono incluse le notizie degli ultimi 30 giorni o con urgenza 4-5.')
         + tema.legenda([dati.GRUPPI_GRAFO[k] for k in ('ONG', 'Tema', 'Notizia', 'NotiziaGenerale')])))
 
 
@@ -311,7 +313,8 @@ def vista_tempo_b(df_kw: pd.DataFrame, livello: str, sotto_attivi: pd.DataFrame)
 
     descr = ('Temi rilevati dalla pipeline NLP con approccio ibrido: match lessicale sul lessico curato '
              '(<code>data/utils/temi.csv</code>) più match semantico via embedding, che recupera sinonimi e '
-             'parafrasi anche in altre lingue.')
+             'parafrasi anche in altre lingue. I temi specifici si cercano nel titolo e all\'inizio del testo. <em>Diritti Digitali</em> è il tema ampio: spetta a ogni documento '
+             'pertinente, quindi la sua linea indica il totale.')
     if df_kw.empty:
         return intro + [Pannello('B · Tendenze dei temi nel tempo', [Html(tema.rd(tema.vuoto(
             'Nessun tema rilevato nel periodo selezionato.')))], sottotitolo=descr)]
@@ -448,13 +451,13 @@ def vista_registro(registro: pd.DataFrame) -> list:
 
 
 # --- 8. METODO -----------------------------------------------------------------
-def vista_metodo(df_master: pd.DataFrame, stamp: str, statico: bool) -> list:
+def vista_metodo(df_master: pd.DataFrame, stamp: str, statico: bool, scarti: pd.DataFrame) -> list:
     senza_tema = int((df_master['temi'].fillna('') == '').sum())
     senza_data = int(df_master['data'].isna().sum())
     voci = [
         f'{esc(stamp)}. Dati letti dai file <code>data/processed/*_analyzed.csv</code> (più i documenti ONG '
         f'inseriti a mano); nessun dato viene modificato o aggiunto da questa vista.',
-        'Temi, ambito geografico, livello di allarme ed entità sono <strong>classificazioni automatiche</strong> '
+        'Temi, ambito geografico, urgenza, scarto ed entità sono <strong>classificazioni automatiche</strong> '
         'della pipeline NLP, non fatti verificati.',
         f'{fmt_int(senza_tema)} documenti su {fmt_int(len(df_master))} non hanno un tema; '
         f'{fmt_int(senza_data)} non hanno una data di pubblicazione.',
@@ -463,10 +466,12 @@ def vista_metodo(df_master: pd.DataFrame, stamp: str, statico: bool) -> list:
         'I topic emergenti sono cluster statistici (BERTopic) e possono cambiare tra un\'esecuzione e l\'altra.',
         'Alcuni titoli possono contenere caratteri non leggibili: è un problema di codifica presente nei dati sorgente, '
         'mostrato così com\'è.',
-        'Il livello di allarme è a regole: 3 (alto) se il titolo parla di una sanzione, una violazione di dati, un divieto '
-        'o un\'azione legale; 2 (da seguire) per segnali più deboli, come una consultazione; 1 per il resto e per ciò che '
-        'non tocca nessun tema. Ogni scheda riporta la parola che ha fatto scattare la regola. Misura il tipo di notizia, '
-        'non la sua gravità.',
+        'L\'urgenza va da 1 a 5 e da 3 in su la notizia è considerata rilevante. È una somma di punti a regole: si parte da 2 '
+        'e contano chi pubblica, sorveglianza, persone vulnerabili, nuove leggi, divieti, importo delle sanzioni e scadenze. '
+        'Ogni scheda elenca i segnali scattati. È una stima: i pesi sono stati scelti su 98 notizie valutate da una persona.',
+        f'{fmt_int(len(scarti))} documenti raccolti non sono mostrati: '
+        + ', '.join(f'{esc(m).lower()} ({fmt_int(n)})' for m, n in scarti['motivo_scarto'].value_counts().items())
+        + '. Restano nell\'archivio e nell\'elenco qui sotto.',
         'Le correzioni degli operatori vengono salvate in <code>training_data_feedback.csv</code> e prevalgono sulle regole.',
         'I titoli segnati come <em>Traduzione automatica</em> possono contenere errori: fa fede il titolo originale.',
     ]
@@ -475,4 +480,7 @@ def vista_metodo(df_master: pd.DataFrame, stamp: str, statico: bool) -> list:
                     'indicati in ogni scheda e gli strumenti di correzione sono disponibili solo nel dashboard Streamlit.')
     return [Html(tema.rd(
         tema.sec_head('Note di metodo', 'Da dove vengono questi numeri')
-        + '<div class="metodo"><ul>' + ''.join(f'<li>{v}</li>' for v in voci) + '</ul></div>'))]
+        + '<div class="metodo"><ul>' + ''.join(f'<li>{v}</li>' for v in voci) + '</ul></div>')),
+        Dettagli(f'Documenti non mostrati ({fmt_int(len(scarti))})', [Tabella(
+            scarti[['data_pubblicazione', 'fonte', 'titolo', 'motivo_scarto']], formati={'data_pubblicazione': 'data'},
+            etichette={'data_pubblicazione': 'Data', 'fonte': 'Fonte', 'titolo': 'Titolo', 'motivo_scarto': 'Motivo'})])]

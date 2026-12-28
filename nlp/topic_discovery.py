@@ -37,7 +37,7 @@ except Exception:
 
 from utils.logger_config import setup_logger
 from nlp.deduplication import get_embedding_model
-from nlp.theme_matching import carica_gerarchia, macro_temi
+from nlp.theme_matching import TEMA_GENERALE, carica_gerarchia, macro_temi
 
 logger = setup_logger(__name__)
 
@@ -68,6 +68,8 @@ def _carica_documenti() -> pd.DataFrame:
         df = pd.read_csv(os.path.join(_DIR_PROCESSED, nome))
         if 'testo_completo' not in df.columns:
             continue
+        if 'motivo_scarto' in df.columns:
+            df = df[df['motivo_scarto'].isna()]
         fonte = nome.replace('_analyzed.csv', '')
         for _, r in df.iterrows():
             testo = f"{r.get('titolo', '')} {r.get('testo_completo', '')}".strip()
@@ -213,7 +215,8 @@ def main():
     model, topics = scopri_topic(docs_df['testo'].tolist(), args.min_topic)
 
     copertura = confronta_con_temi(topics, docs_df['temi'].tolist(),
-                                   carica_gerarchia(), macro_temi())
+                                   carica_gerarchia(),
+                                   [m for m in macro_temi() if m != TEMA_GENERALE])  # coprirebbe ogni topic
     report = costruisci_report(model, topics, docs_df['titolo'].tolist(),
                                docs_df['fonte'].tolist(), copertura)
     trend = costruisci_trend(topics, docs_df['data'].tolist())

@@ -16,8 +16,15 @@ Due segnali, tracciati separatamente per restare spiegabili (regole CLAUDE.md
 Il lessico curato resta la fonte di verità: i termini-seme definiscono i temi;
 l'embedding estende soltanto il raggio d'azione attorno a quei semi. Un tema che
 matcha in entrambi i modi viene riportato una sola volta come 'esatto'.
+
+Un tema specifico si cerca solo nel titolo e all'inizio del testo: una parola
+citata più avanti non dice di che cosa parla il documento.
+
+'Diritti Digitali' è il tema ampio (TEMA_GENERALE): va a ogni documento che ha un
+tema specifico e a quelli che citano un termine del lessico in qualunque punto.
 """
 import os
+import re
 import sys
 import json
 import shutil
@@ -44,6 +51,20 @@ _PERCORSO_TEMI = os.path.join(_ROOT, 'data', 'utils', 'temi.csv')
 # ("Diritti Digitali", "Cybersicurezza") restano sovra-aggreganti anche a 0.50 →
 # candidati a semi più specifici o a una soglia per-tema (follow-up).
 SOGLIA_SEMANTICA = 0.50
+
+# Tema ampio, per scelta del 2026-12-28: comprende tutto ciò che è pertinente.
+TEMA_GENERALE = 'Diritti Digitali'
+
+# Oltre questo punto le citazioni sono spesso di passaggio. Misurato il 2026-12-28
+# su due serie di etichette: tra 200 e 500 caratteri il risultato cambia poco.
+INIZIO_TESTO = 300
+
+# Nomi di enti: "Garante Privacy" dice chi parla, non di che cosa.
+_RE_ENTI = re.compile(
+    r"garante(?: europeo)?(?: per la| della)? (?:protezione dei dati(?: personali)?|privacy)"
+    r"|comitato europeo per la protezione dei dati|global privacy assembly|privacy (?:international|network)", re.I)
+# Testo fisso delle pagine, presente qualunque sia l'argomento.
+_RE_TESTO_FISSO = re.compile(r"questo contenuto contiene dati personali|join the movement for privacy", re.I)
 
 # Usato solo se temi.csv manca del tutto (non dovrebbe: il file è tracciato).
 _TEMI_FALLBACK = {
@@ -92,7 +113,16 @@ def carica_registro_temi(percorso: str = _PERCORSO_TEMI) -> pd.DataFrame:
 
 
 def _termini(cella: str) -> list[str]:
-    return [t.strip().lower() for t in str(cella).split('|') if t.strip()]
+    """Termini in minuscolo, tranne le sigle scritte in maiuscolo (AI, NIS2):
+    quelle si cercano a parola intera e in maiuscolo, perché "ai" è anche una
+    preposizione. Non diventano semi semantici: una sigla da sola è ambigua."""
+    return [t if t.isupper() else t.lower() for t in (x.strip() for x in str(cella).split('|')) if t]
+
+
+def _contiene(termine: str, testo: str, testo_minuscolo: str) -> bool:
+    if termine.isupper():
+        return re.search(rf"\b{re.escape(termine)}\b", testo) is not None
+    return termine in testo_minuscolo
 
 
 def carica_temi(percorso: str = _PERCORSO_TEMI) -> dict[str, list[str]]:
@@ -149,7 +179,7 @@ def valida_registro(df: pd.DataFrame) -> list[str]:
         termini = _termini(r['termini'])
         if not termini:
             errori.append(f"'{nome}': serve almeno un termine.")
-        corti = [t for t in termini if len(t) < _LUNGHEZZA_MIN_TERMINE]
+        corti = [t for t in termini if len(t) < _LUNGHEZZA_MIN_TERMINE and not t.isupper()]
         if corti:
             errori.append(f"'{nome}': termini troppo corti per il match per sottostringa: {corti}.")
         try:
@@ -204,14 +234,25 @@ def _soglie_per_tema(soglie, temi: dict[str, list[str]]) -> dict[str, float]:
 
 def temi_lessicali(testo: str, temi: dict[str, list[str]]) -> dict[str, str]:
     """Temi il cui testo contiene almeno un termine-seme. Ritorna {tema: termine_trovato}."""
-    t = str(testo or '').lower()
+    testo = str(testo or '')
+    t = testo.lower()
     trovati: dict[str, str] = {}
     for tema, termini in temi.items():
         for term in termini:
-            if term in t:
+            if _contiene(term, testo, t):
                 trovati[tema] = term
                 break
     return trovati
+
+
+def testo_principale(titolo: str, testo: str) -> str:
+    """Titolo e inizio del testo, senza nomi di enti e testo fisso: ciò di cui
+    il documento parla davvero."""
+    titolo, testo = str(titolo or ''), str(testo or '')
+    # Le newsletter del Garante contengono più notizie: conta solo il titolo.
+    corpo = '' if testo.startswith('NEWSLETTER N.') else testo.removeprefix(titolo)
+    corpo = _RE_TESTO_FISSO.sub(' ', corpo)[:INIZIO_TESTO]
+    return _RE_ENTI.sub(' ', f'{titolo}. {corpo}' if titolo else corpo)
 
 
 def _prepara_semi(temi: dict[str, list[str]], model):
@@ -223,6 +264,8 @@ def _prepara_semi(temi: dict[str, list[str]], model):
     frasi: list[str] = []
     for tema, termini in temi.items():
         for term in termini:
+            if term.isupper():
+                continue
             etichette.append((tema, term))
             frasi.append(term)
     emb = model.encode(frasi, show_progress_bar=False, batch_size=64,
@@ -245,7 +288,7 @@ def matrice_similarita(testi: list[str], temi: dict[str, list[str]], model) -> t
 
 
 def rileva_temi_batch(testi: list[str], temi: dict[str, list[str]], model,
-                      soglie=None, gerarchia=None) -> list[list[dict]]:
+                      soglie=None, gerarchia=None, titoli=None) -> list[list[dict]]:
     """Per ogni testo, la lista dei temi rilevati come dict
     {tema, metodo, score, seme}. 'esatto' ha priorità sul 'semantico'.
 
@@ -256,7 +299,8 @@ def rileva_temi_batch(testi: list[str], temi: dict[str, list[str]], model,
     così i trend dei macro-temi restano completi e confrontabili nel tempo."""
     if not testi:
         return []
-    etichette, sim = matrice_similarita(testi, temi, model)
+    principali = [testo_principale(t, x) for t, x in zip(titoli if titoli is not None else [''] * len(testi), testi)]
+    etichette, sim = matrice_similarita(principali, temi, model)
     soglia_di = _soglie_per_tema(soglie, temi)
     padre_di = carica_gerarchia() if gerarchia is None else gerarchia
 
@@ -264,7 +308,7 @@ def rileva_temi_batch(testi: list[str], temi: dict[str, list[str]], model,
     for i, testo in enumerate(testi):
         per_tema: dict[str, dict] = {}
         # 1) lessicale (priorità: alta precisione, score pieno)
-        for tema, seme in temi_lessicali(testo, temi).items():
+        for tema, seme in temi_lessicali(principali[i], temi).items():
             per_tema[tema] = {'tema': tema, 'metodo': 'esatto', 'score': 1.0, 'seme': seme}
         # 2) semantico (solo dove non c'è già un esatto; tiene il seme più vicino)
         riga = sim[i]
@@ -284,6 +328,12 @@ def rileva_temi_batch(testi: list[str], temi: dict[str, list[str]], model,
             if padre and padre in temi and padre not in per_tema:
                 per_tema[padre] = {'tema': padre, 'metodo': 'da_sottotema',
                                    'score': m['score'], 'seme': sotto}
+        # 4) tema ampio: per ogni documento con un tema specifico o con una citazione più avanti
+        if TEMA_GENERALE in temi and TEMA_GENERALE not in per_tema:
+            citati = per_tema or temi_lessicali(_RE_TESTO_FISSO.sub(' ', str(testo or '')), temi)
+            if citati:
+                per_tema[TEMA_GENERALE] = {'tema': TEMA_GENERALE, 'metodo': 'tema_ampio',
+                                           'score': 1.0, 'seme': next(iter(citati))}
         risultati.append(list(per_tema.values()))
     return risultati
 

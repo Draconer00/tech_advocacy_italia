@@ -25,6 +25,7 @@ for _p in (CARTELLA_APP, os.path.abspath(os.path.join(CARTELLA_APP, '..'))):
         sys.path.insert(0, _p)
 
 import dati  # noqa: E402
+from nlp.allarme import SOGLIA_RILEVANTE  # noqa: E402
 import grafici  # noqa: E402
 import tema  # noqa: E402
 import viste as V  # noqa: E402
@@ -40,12 +41,12 @@ st.markdown(tema.css_streamlit(), unsafe_allow_html=True)
 # --- DATI (cache sui loader puri di app/dati.py) ------------------------------
 carica_dati_unificati = st.cache_data(dati.carica_dati_unificati)
 carica_dati_ong = st.cache_data(dati.carica_dati_ong)
+carica_scarti = st.cache_data(dati.carica_scarti)
 carica_dati_per_analisi_temporale = st.cache_data(dati.carica_dati_per_analisi_temporale)
 carica_dati_raw_per_fonte = st.cache_data(dati.carica_dati_raw_per_fonte)
 carica_topic_emergenti = st.cache_data(dati.carica_topic_emergenti)
 carica_registro = st.cache_data(dati.carica_registro)
 carica_temi = st.cache_data(dati.carica_temi)
-carica_dati_gnews = st.cache_data(dati.carica_dati_gnews)
 carica_dati_tech_news = st.cache_data(dati.carica_dati_tech_news)
 carica_dati_rss_eu = st.cache_data(dati.carica_dati_rss_eu)
 carica_dati_eu_parl = st.cache_data(dati.carica_dati_eu_parl)
@@ -55,7 +56,7 @@ carica_dati_agcom = st.cache_data(dati.carica_dati_agcom)
 @st.cache_data
 def grafo_network(df_ong: pd.DataFrame, profilo: dict, correzioni: dict) -> tuple[str, dict]:
     fonti_generaliste = {
-        "GNews": carica_dati_gnews(), "Tech News Italiane": carica_dati_tech_news(),
+        "Tech News Italiane": carica_dati_tech_news(),
         "RSS Regolatori Europei": carica_dati_rss_eu(), "Parlamento Europeo": carica_dati_eu_parl(),
         "AGCOM": carica_dati_agcom(),
     }
@@ -165,7 +166,8 @@ with tab_home:
             aree_selezionate = st.multiselect("Area geografica", options=df_master['ambito_geografico'].unique(),
                                               default=df_master['ambito_geografico'].unique())
         with col_f3:
-            livello_allarme = st.slider("Livello allarme minimo", min_value=1, max_value=3, value=1)
+            livello_allarme = st.slider("Urgenza minima", min_value=1, max_value=5, value=SOGLIA_RILEVANTE,
+                                        help="Da 3 in su la notizia è considerata rilevante. Abbassa a 1 per vedere tutto.")
         with col_f4:
             intervallo_giorni = st.selectbox("Intervallo temporale", options=dati.INTERVALLI_HOME,
                                              index=dati.INTERVALLO_HOME_DEFAULT, format_func=lambda x: x[0])
@@ -205,12 +207,12 @@ with tab_home:
                     "errore_segnalato": st.column_config.CheckboxColumn("Segnala errore"),
                     "categoria_corretta": st.column_config.SelectboxColumn("Categoria corretta",
                                                                            options=CATEGORIE_GEOGRAFICHE),
-                    "livello_allarme": st.column_config.NumberColumn("Allarme", disabled=True,
-                                                                     min_value=1, max_value=3),
+                    "livello_allarme": st.column_config.NumberColumn("Urgenza", disabled=True,
+                                                                     min_value=1, max_value=5),
                     "livello_allarme_corretto": st.column_config.NumberColumn(
-                        "Allarme corretto",
-                        help="1 = ordinario, 2 = da seguire, 3 = alto",
-                        min_value=1, max_value=3, step=1),
+                        "Urgenza corretta",
+                        help="1 = minima, 2 = marginale, 3 = rilevante, 4 = importante, 5 = agire subito",
+                        min_value=1, max_value=5, step=1),
                 },
                 hide_index=True, width='stretch',
                 disabled=["data", "fonte", "titolo", "ambito_geografico"],
@@ -480,7 +482,7 @@ with tab_topic:
                     help="Un documento ha il sotto-tema se contiene uno di questi termini (match esatto) o se gli "
                          "è semanticamente vicino. Le parole di BERTopic sono solo un punto di partenza: tieni "
                          "quelle specifiche, togli quelle generiche. Minimo 3 caratteri; una radice come "
-                         "'sorveglian' copre più desinenze.")
+                         "'sorveglian' copre più desinenze. Una sigla in MAIUSCOLO (NIS2) si cerca a parola intera.")
                 soglia = st.slider("Soglia semantica", 0.30, 1.0, SOGLIA_SOTTOTEMA, 0.01,
                                    help="Più alta = più preciso, meno documenti. 1.0 = solo match esatto dei termini.")
                 stato = st.radio("Stato", ['attivo', 'candidato'], horizontal=True,
@@ -524,4 +526,4 @@ with tab_topic:
 # 8. NOTE DI METODO
 # ==========================================
 with tab_metodo:
-    rendi(V.vista_metodo(df_master, stamp, statico=False))
+    rendi(V.vista_metodo(df_master, stamp, statico=False, scarti=carica_scarti()))

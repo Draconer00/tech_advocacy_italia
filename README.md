@@ -21,19 +21,21 @@ tech_advocacy_italia/
 │   ├── comune.py              ← shared code: feed download (timeout, retries, snapshot on failure), document schema, saving
 │   ├── scraper_gpdp.py        ← Italian Data Protection Authority (web scraper)
 │   ├── scraper_ong.py         ← 15 civil society organisations (RSS feeds)
-│   ├── scraper_gnews.py       ← GNews API (requires GNEWS_API_KEY)
 │   ├── scraper_rss_eu.py      ← European regulators: EDPB, EDPS, CNIL (AEPD, ICO currently unmonitored — no working feed, see FONTI_AGGIUNTIVE.md)
 │   ├── scraper_agcom.py       ← AGCOM communications authority (RSS)
-│   ├── scraper_tech_news.py   ← 7 Italian tech media outlets (relevance-filtered)
+│   ├── scraper_tech_news.py   ← Agenda Digitale, Cybersecurity360 (relevance-filtered)
 │   ├── scraper_eu_parl.py     ← European Parliament press releases (RSS, relevance-filtered)
 │   ├── scraper_gazzetta_ufficiale.py ← Italian Gazzetta Ufficiale, series SG/S1/S2 (RSS, relevance-filtered)
 │   ├── scraper_curia.py       ← EU Court of Justice (CJEU) press releases (RSS, relevance-filtered)
-│   └── scraper_feeds.py       ← Generic config-driven RSS (blogs, newsletters, extra institutions) — sources defined in data/utils/feeds.csv, one row per feed
+│   ├── scraper_feeds.py       ← Generic config-driven RSS (blogs, newsletters, extra institutions) — sources defined in data/utils/feeds.csv, one row per feed
+│   └── scraper_dati_aperti.py ← searchable institutional archives: open EU consultations, EUR-Lex, Italian bills (Senate open data)
 │   # planned: scraper_gdpr_fines.py — structured GDPR sanctions layer (GDPRhub / enforcementtracker)
 │
 ├── nlp/                       ← NLP processing layer
 │   ├── text_analysis.py       ← spaCy NER, TF-IDF, geography, themes (main pipeline)
-│   ├── allarme.py             ← rule-based alert level, with the reason for each match
+│   ├── allarme.py             ← urgency score 1–5: rules that add up points, with the reasons
+│   ├── rilevanza.py           ← discard rules and excluded sources, with the reason
+│   ├── valuta_urgenza.py      ← compares urgency and discards with the hand-made labels
 │   ├── theme_matching.py      ← theme registry (macro-themes + sub-themes) and hybrid theme tagging
 │   ├── topic_discovery.py     ← BERTopic discovery layer, compares topics with the theme registry (offline)
 │   ├── valuta_temi.py         ← theme-threshold calibration and gold-set evaluation (P/R/F1)
@@ -51,7 +53,8 @@ tech_advocacy_italia/
 │   ├── raw/                   ← Append-only raw CSV files (git-ignored)
 │   ├── processed/             ← NLP-enriched CSV + SQLite database (git-ignored)
 │   └── utils/                 ← config (tracked): nlp_blacklist.csv, feeds.csv (RSS registry), temi.csv (theme registry),
-│                                 temi_gold_worksheet.csv + GOLD_ISTRUZIONI.md (theme gold set and labeling guide)
+│                                 temi_gold_worksheet.csv + GOLD_ISTRUZIONI.md (theme gold set and labeling guide),
+│                                 etichette_2026-12.csv (98 news items rated by hand)
 │
 ├── run_pipeline.py            ← Single-command full pipeline execution
 └── requirements.txt
@@ -64,13 +67,15 @@ tech_advocacy_italia/
 ```
 GPDP (web)         →  gpdp_sample.csv               ─┐
 15 NGO RSS feeds   →  ong_sample.csv                 │
-GNews API          →  gnews_sample.csv               │
 EU regulators      →  rss_eu_sample.csv              │
 AGCOM RSS          →  agcom_sample.csv               ├─→ text_analysis.py → *_analyzed.csv → SQLite
-8 Tech outlets     →  tech_news_sample.csv           │         ↑
+2 Tech outlets     →  tech_news_sample.csv           │         ↑
 EU Parliament      →  eu_parl_sample.csv             │  human-in-the-loop corrections
 Gazzetta Ufficiale →  gazzetta_ufficiale_sample.csv  │  (dashboard feedback interface)
 CJEU               →  cjeu_sample.csv                │
+EU consultations   →  consultazioni_ue_sample.csv    │
+EUR-Lex            →  eurlex_sample.csv              │
+Italian bills      →  senato_sample.csv              │
 Blogs/newsletters  →  feeds_sample.csv              ─┘  (config-driven, data/utils/feeds.csv)
 
 # planned: GDPRhub → gdpr_fines_sample.csv (structured sanctions layer, under development)
@@ -89,8 +94,9 @@ Each document is processed through the following stages:
 3. **TF-IDF keyword extraction** — corpus-wide vectorisation (scikit-learn), top keywords per document; stop words cover both Italian and English since some monitored NGOs (EFF, noyb, etc.) publish in English
 4. **Geographic classification** — rule-based: for institutions, the area of the issuing body; for NGOs, press and feeds, the area cited most in the text (whole words), falling back to the area of the source
 5. **Deduplication** — one document per URL (latest version, translated if available). Similar but distinct acts are kept. Entities within a document are merged with `SequenceMatcher` at threshold 0.85
-6. **Thematic tagging (hybrid)** — each document is tagged with digital-rights themes using a curated lexicon (`data/utils/temi.csv`): an **exact** substring match (high precision, deterministic) plus a **semantic** embedding match (sentence-transformers cosine ≥ threshold) that recovers synonyms, paraphrases, and other languages the literal match misses. Method (`esatto`/`semantico`/`da_sottotema`), score, and matched seed term are stored per tag so the classification stays auditable. Themes are organised in two levels (macro-themes and sub-themes) — see [Themes and Sub-themes](#themes-and-sub-themes)
-7. **Alert level** — rules (`nlp/allarme.py`): 3 when the title reports a penalty, data breach, ban or legal action; 2 for weaker signals; 1 otherwise or when no theme matches. The matched word is stored as the reason. It describes the type of news, not its severity
+6. **Thematic tagging (hybrid)** — specific themes are looked for only in the title and the first 300 characters, with the names of institutions masked ("Garante Privacy"); a term mentioned further on only gives the umbrella theme. each document is tagged with digital-rights themes using a curated lexicon (`data/utils/temi.csv`): an **exact** substring match (deterministic; acronyms written in UPPERCASE, such as `AI` or `NIS2`, match only as whole words) plus a **semantic** embedding match (sentence-transformers cosine ≥ threshold) that recovers synonyms, paraphrases, and other languages the literal match misses. Method (`esatto`/`semantico`/`da_sottotema`), score, and matched seed term are stored per tag so the classification stays auditable. Themes are organised in two levels (macro-themes and sub-themes) — see [Themes and Sub-themes](#themes-and-sub-themes)
+7. **Urgency 1–5** — rules (`nlp/allarme.py`): starts from 2 and adds or removes points for publisher (NGO), surveillance, vulnerable people, new laws, bans, size of the fine and deadlines. 3 and above is relevant. The signals are stored with the score. Weights were hand-picked on 98 labeled items, so measured accuracy is optimistic
+8. **Discard** — rules (`nlp/rilevanza.py`): greetings and offers, formal acts, excluded sources, no theme. Nothing is deleted: discarded documents stay in the archive and are listed, with the reason, in the dashboard's Metodo tab
 
 ---
 
@@ -100,7 +106,7 @@ The theme registry (`data/utils/temi.csv`) has **two levels**, so the lexicon ca
 
 | Level | What it is | How it changes |
 |-------|------------|----------------|
-| **Macro-themes** (8) | Privacy e Dati, Intelligenza Artificiale, Sorveglianza, Cybersicurezza, Piattaforme e Contenuti, Diritti Digitali, Minori, Chat e Messaggistica | Stable. They are the reference for long-term trends and the codebook of the theme gold set; changed only by editing the CSV, as an explicit decision |
+| **Macro-themes** (8) | Privacy e Dati, Intelligenza Artificiale, Sorveglianza, Cybersicurezza, Piattaforme e Contenuti, Diritti Digitali, Minori, Chat e Messaggistica | Stable. *Diritti Digitali* is the umbrella theme: it goes to every document with a specific theme or that mentions a term of the lexicon anywhere (`metodo: tema_ampio`). They are the reference for long-term trends and the codebook of the theme gold set; changed only by editing the CSV, as an explicit decision |
 | **Sub-themes** | Specific issues inside a macro-theme (e.g. *Chat Control* inside *Chat e Messaggistica*) | Added, edited and retired over time from the dashboard |
 
 Each registry row records its own history:
@@ -146,7 +152,7 @@ The Streamlit dashboard provides seven analytical views plus a methodology tab. 
 
 | Tab | Description |
 |-----|-------------|
-| Home Radar | Rolling overview across **all** processed sources with urgency-coded document feed, correction interface, filters by source category (see below), source, geography, alert level and time window, and a per-source raw-feed preview (titles from `data/raw/*_sample.csv`, shown even for sources not yet processed by the NLP pipeline) |
+| Home Radar | Rolling overview across **all** processed sources with urgency-coded document feed, correction interface, filters by source category (see below), source, geography, urgency and time window, and a per-source raw-feed preview (titles from `data/raw/*_sample.csv`, shown even for sources not yet processed by the NLP pipeline) |
 | Campagne ONG | Aggregated feed from all monitored civil society organisations, plus a form to manually add NGO documents (statements, testimony) that aren't published via RSS |
 | Geografia | Geographic scope of every document across all sources, by content type and collection channel, with the full document list |
 | Network Temi | Force-directed graph: NGOs → focus topics → recent documents, with an editable curated keyword profile per NGO to improve topic matching |
@@ -161,7 +167,7 @@ Every processed document carries a macro `categoria` that separates evidence fro
 | Category | Contents |
 |----------|----------|
 | **Ufficiale** | Regulators and institutions (Garante, EU regulators, AGCOM, EU Parliament, Gazzetta Ufficiale, CJEU, plus institutional feeds e.g. AGID, FRA) — the factual/evidentiary base |
-| **Stampa** | Press: GNews, Italian tech outlets, and media feeds |
+| **Stampa** | Press: Italian tech outlets and media feeds |
 | **Blog/Opinione** | Blogs and newsletters — analysis and opinion, explicitly kept distinct from official acts |
 | **Società civile** | Monitored NGOs / civil society organisations |
 
@@ -187,20 +193,21 @@ Columns added by `text_analysis.py` on top of each source's raw schema:
 | `Parole_Chiave` | TF-IDF keyword list |
 | `Entita_Coinvolte` | spaCy NER output: `"Entity \|\| Category"` |
 | `Ambito_Geografico` | Geographic scope classification |
-| `livello_allarme` | Alert level 1–3 (rules) |
-| `allarme_motivo` | Why the level is above 1: rule and matched word |
+| `livello_allarme` | Urgency 1–5 (rules); 3 is the relevance threshold |
+| `allarme_motivo` | Signals behind the score, with their points |
+| `motivo_scarto` | Why the document is not shown in the dashboard (empty = shown) |
 | `temi_rilevati` | Digital-rights themes tagged on the document (pipe-separated) |
-| `temi_dettaglio` | JSON trace per theme: `{tema, metodo (esatto/semantico/da_sottotema), score, seme}` for auditability |
+| `temi_dettaglio` | JSON trace per theme: `{tema, metodo (esatto/semantico/da_sottotema/tema_ampio), score, seme}` for auditability |
 
 ---
 
 ## Human-in-the-Loop
 
-All model outputs are correctable from the dashboard. Corrections are appended to `data/processed/training_data_feedback.csv` — the only piece of scraped-data `data/` versioned in the repo, since it's curated ground truth rather than scraped raw data — and override the automatic alert level and geographic area as soon as the dashboard reloads.
+All model outputs are correctable from the dashboard. Corrections are appended to `data/processed/training_data_feedback.csv` — the only piece of scraped-data `data/` versioned in the repo, since it's curated ground truth rather than scraped raw data — and override the automatic urgency and geographic area as soon as the dashboard reloads.
 
 Two smaller human-curated inputs work the same way, each kept in its own file so the append-only NLP-generated CSVs are never hand-edited: NGO documents added manually from the Campagne ONG tab (`data/processed/ong_manual_entries.csv`, merged in at read time by the dashboard) and the per-NGO curated keyword profile used by the Network Temi tab (`data/config/ong_keywords_profilo.csv`, timestamped backup on every edit).
 
-The theme registry follows the same principle: sub-themes are curated by a person from the Topic Emergenti tab (see [Themes and Sub-themes](#themes-and-sub-themes)), and the theme gold set (`data/utils/temi_gold_worksheet.csv`) is labeled by hand following `data/utils/GOLD_ISTRUZIONI.md`. Neither is ever filled in automatically.
+The theme registry follows the same principle: sub-themes are curated by a person from the Topic Emergenti tab (see [Themes and Sub-themes](#themes-and-sub-themes)), and the theme gold set (`data/utils/temi_gold_worksheet.csv`) is labeled by hand following `data/utils/GOLD_ISTRUZIONI.md`. Neither is ever filled in automatically. News rated by hand (`data/utils/etichette_2026-12.csv`: urgency 1–5 and themes) overrides the rules in the dashboard; urgency 1 with no theme means "do not show".
 
 ---
 
@@ -217,12 +224,6 @@ source .venv/bin/activate
 pip install -r requirements.txt
 python -m spacy download it_core_news_md
 
-# Set GNews API key (free tier available at gnews.io)
-# Windows:
-$env:GNEWS_API_KEY="your_key"
-# Linux/Mac:
-export GNEWS_API_KEY="your_key"
-
 # Run the full pipeline
 python run_pipeline.py
 
@@ -237,7 +238,7 @@ python -m streamlit run app/dashboard.py
 
 ## Automated Scheduling
 
-The pipeline is compatible with GitHub Actions and cron scheduling. The workflow in `.github/workflows/` runs daily at 02:17 UTC: a single job runs the scrapers (a source with no data becomes a warning on the run page), new documents are merged into the persistent archive, the NLP pipeline processes the whole archive, and the results are published as downloadable workflow **artifacts** (raw data, processed data, and SQLite database). Collected data is not versioned in this repository: the raw history lives in a separate **private** data repository, merged append-only by `utils/archivio.py` (setup in [WORKFLOW.md](WORKFLOW.md#persistent-archive)). Until that archive is configured, each run only covers what the sources publish that day. Add `GNEWS_API_KEY` as a GitHub repository secret to enable the news scraper in CI.
+The pipeline is compatible with GitHub Actions and cron scheduling. The workflow in `.github/workflows/` runs daily at 02:17 UTC: a single job runs the scrapers (a source with no data becomes a warning on the run page), new documents are merged into the persistent archive, the NLP pipeline processes the whole archive, and the results are published as downloadable workflow **artifacts** (raw data, processed data, and SQLite database). Collected data is not versioned in this repository: the raw history lives in a separate **private** data repository, merged append-only by `utils/archivio.py` (setup in [WORKFLOW.md](WORKFLOW.md#persistent-archive)). Until that archive is configured, each run only covers what the sources publish that day.
 
 ---
 

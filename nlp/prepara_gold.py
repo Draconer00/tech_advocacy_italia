@@ -110,7 +110,8 @@ def main():
 
     temi = carica_temi()
     logger.info("Rilevamento temi su %d documenti per stratificare il campione...", len(docs_df))
-    matches = rileva_temi_batch(docs_df['testo'].tolist(), temi, get_embedding_model())
+    matches = rileva_temi_batch(docs_df['testo'].tolist(), temi, get_embedding_model(),
+                                titoli=docs_df['titolo'].tolist())
 
     rng = random.Random(SEED)
     idx = sorted(_seleziona(matches, rng, args.n))

@@ -33,7 +33,9 @@ RSS: all press releases, plenary press releases, and committee press releases (a
 Included in `scraper_ong.py`: EDRi, Noyb, Access Now, Electronic Frontier Foundation, Privacy International, Open Rights Group, AlgorithmWatch, SOMO.
 
 ### Italian Tech Media (7 outlets)
-Punto Informatico, Agenda Digitale, Corriere Comunicazioni, Data Manager Online, Cybersecurity360, Innovation Post, StartupItalia. Source: `scraper_tech_news.py`.
+Agenda Digitale, Cybersecurity360 (professional analysis). Source: `scraper_tech_news.py`.
+
+**Source criteria (2026-12-28):** only authoritative and independent outlets, NGOs, institutions, and analysis by professionals. Removed on that basis: GNews (aggregator, outlets of any kind), Punto Informatico, Corriere Comunicazioni, Data Manager Online, Innovation Post, StartupItalia. Documents already collected stay in the archive but are not shown (`nlp/rilevanza.py`).
 
 ### Italian Legislation
 Gazzetta Ufficiale — Serie Generale (filtered to digital/privacy/AI relevance via `PAROLE_DIGITALE_STRETTE`), Corte Costituzionale, and EU-related acts published in GU (both unfiltered — already narrow scope). RSS URLs verified live 2026-08-29 at `gazzettaufficiale.it/rss/{SG,S1,S2}`. Source: `scraper_gazzetta_ufficiale.py`.
@@ -46,7 +48,12 @@ Court of Justice of the European Union (CJEU) — single aggregated press-releas
 ### Blogs, Newsletters & Extra Institutions (config-driven, `scraper_feeds.py`)
 Added 2026-09-20. A single generic scraper reads `data/utils/feeds.csv` — **one row per feed**, columns `nome,url,tipo_fonte,trust_tier,filtro_rilevanza,lingua,attivo,area`. Adding a source (a blog, a Substack, an extra institution) is a CSV edit, no new code. `tipo_fonte` ∈ {`istituzionale`, `media`, `ngo`, `blog_newsletter`} and `trust_tier` ∈ {1,2,3} flow through the pipeline into the dashboard's macro source-category (Ufficiale / Stampa / Blog-Opinione / Società civile), so each feed keeps its real outlet name and lands in the right bucket. Output feeds into `feeds_sample.csv` → `feeds_analyzed.csv` (full NLP treatment) → SQLite.
 
-Currently seeded (13 feeds): Guerre di Rete, Valigia Blu, Platformer, Import AI, AGID, Il Post Tecnologia, FRA, Statewatch, Netzpolitik, The Markup, Wikimedia, MIT Tech Review, Amnesty International. EN/DE feeds are filtered on the source text, then translated locally (`utils/traduzione.py`).
+Currently seeded (18 feeds): Guerre di Rete, Valigia Blu, Platformer, Import AI, AGID, CERT-AGID, ACN, BEREC, AsktheEU, ANSA Tecnologia, Il Post Tecnologia, FRA, Statewatch, Netzpolitik, The Markup, Wikimedia, MIT Tech Review, Amnesty International. EN/DE feeds are filtered on the source text, then translated locally (`utils/traduzione.py`).
+
+### Institutional archives (`scraper_dati_aperti.py`)
+Added 2026-12-28, all verified live: open EU consultations (Have your say), EUR-Lex, bills of both Italian chambers (dati.senato.it). Known limits: EUR-Lex and bills are matched on the title only, so a relevant act with a generic title is missed; Italian texts appear in EUR-Lex with some delay.
+
+Tested the same day and not usable: Guardian, Politico Europe, Euractiv, Fanpage and ICO refuse automated requests; GDPRhub has bot protection; GDELT answered 429 to every attempt.
 
 ---
 
@@ -54,7 +61,7 @@ Currently seeded (13 feeds): Guerre di Rete, Valigia Blu, Platformer, Import AI,
 
 ### Italian Institutions
 - AGCM (Autorità Garante della Concorrenza e del Mercato) — antitrust and consumer protection. No open data/API found (2026-08-29 check); would require HTML scraping like `scraper_gpdp.py`, not RSS.
-- Italian Parliament — `dati.camera.it` has downloadable datasets and a daily-updated SPARQL endpoint (verified to exist 2026-08-29, not load-tested); more complex than the RSS/CSV pattern used elsewhere in this project.
+- Italian Parliament — bills are collected from `dati.senato.it`. Votes, hearings and questions are not.
 - Corte dei Conti — public spending oversight
 
 ### European Institutions

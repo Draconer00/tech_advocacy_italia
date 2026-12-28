@@ -1,52 +1,88 @@
 """
-Livello di allarme a regole: 1 (ordinario), 2 (da seguire), 3 (alto).
+Punteggio di urgenza da 1 a 5, a regole. Da 3 in su la notizia è rilevante.
 
-Ogni livello sopra 1 porta con sé il motivo e la parola che l'ha fatto scattare,
-così chi legge può verificarlo. Sostituisce un classificatore addestrato su 10
-esempi, meno accurato che rispondere sempre allo stesso modo.
+  5 agire subito   4 importante   3 rilevante   2 marginale   1 minima
 
-  3  segnale forte (sanzione, violazione di dati, divieto, azione legale) nel titolo
-  2  segnale forte solo a inizio testo, oppure segnale medio (consultazione,
-     nuove regole, divieto in discussione) nel titolo
-  1  tutto il resto, e i documenti che non toccano nessun tema del radar
+Si parte da 2 e ogni segnale aggiunge o toglie punti. L'elenco dei segnali
+scattati resta in allarme_motivo, così chi legge può verificare il punteggio.
+I segnali si cercano nel titolo e all'inizio del testo, mai in tutto il
+documento: una parola citata a metà di un articolo lungo non dice di che si tratta.
+
+Pesi scelti a mano sulle 98 notizie etichettate il 2026-12-28; `python
+nlp/valuta_urgenza.py` misura quanto il punteggio segue quelle etichette.
 """
 import re
+from datetime import date
 
-_FORTI = {
-    "Sanzione": r"sanzion(?:e|i|a|ano|at[aoei]|are)|mult[ae]|multat[aoei]|ammend[ae]|fined|fines|fine of|penalt(?:y|ies)",
-    "Violazione di dati": r"data breach(?:es)?|data leaks?|violazion[ei] (?:dei|di) dati|(?:fuga|furto) di dati"
-                          r"|dati (?:rubati|trafugati|esposti)|attacc(?:o|hi) (?:hacker|informatic[oi]|ransomware)",
-    "Divieto o blocco": r"divieto|divieti|viet(?:a|ano|at[aoei])|blocca(?:no|t[aoei])?|banned",
-    "Azione legale": r"sentenza|condann(?:a|e|at[aoei])|ricors[oi]|class action|denunci(?:a|ano|at[aoei])"
-                     r"|lawsuits?|sues|sued|court|ruling|complaints?",
-}
-_MEDI = {
-    "Divieto in discussione": r"bans?",
-    "Consultazione": r"consultazion[ei]|consultations?|call for evidence|petizion[ei]|petitions?"
-                     r"|letter[ae] apert[ae]|open letter",
-    "Nuove regole": r"entra(?:no)? in vigore|approva(?:no|t[aoei])?|adotta(?:no|t[aoei])?|adopt(?:s|ed)"
-                    r"|decret[oi]|disegno di legge|linee guida|guidelines",
-}
-_RE_FORTI = {m: re.compile(rf"\b(?:{r})\b", re.I) for m, r in _FORTI.items()}
-_RE_MEDI = {m: re.compile(rf"\b(?:{r})\b", re.I) for m, r in _MEDI.items()}
-INIZIO_TESTO = 600
+BASE = 2
+SOGLIA_RILEVANTE, SOGLIA_IMPORTANTE = 3, 4
+INIZIO_TESTO = 400
+GIORNI_SCADENZA = 30
+
+_MOLTIPLICATORI = {"milion": 1e6, "million": 1e6, "miliard": 1e9, "billion": 1e9, "mila": 1e3}
+_VALUTA = r"(?:€|eur\b|euro\b)"
+_NUMERO = r"(\d{1,3}(?:[ .,\u00a0\u202f]\d{3})+|\d+(?:[.,]\d+)?)"
+_SCALA = r"(?:\s*(milion|million|miliard|billion|mila)\w*)?"
+_RE_IMPORTO = re.compile(rf"{_VALUTA}\s*{_NUMERO}{_SCALA}|{_NUMERO}{_SCALA}\s*(?:di |of )?{_VALUTA}", re.I)
+_RE_SANZIONE = re.compile(r"\b(?:sanzion\w*|mult[ae]|multat[aoei]|ammend[ae]|fine[ds]?|penalt(?:y|ies))\b", re.I)
+
+# (segnale, punti, regex, solo nel titolo)
+_SEGNALI = [
+    ("Sorveglianza o strumenti intrusivi", 1, re.compile(
+        r"\b(?:surveillance|sorveglianza|spyware|facial recognition|riconoscimento facciale|biometric\w*|phone cracking"
+        r"|cellebrite|europol|license plate|chat control|predictive policing|polizia predittiva)\b", re.I), False),
+    ("Persone vulnerabili", 1, re.compile(
+        r"\b(?:refugees?|rifugiat[io]|asylum|migrant[is]?|immigration|journalists?|giornalist[aei]|activists?|attivist[aei]"
+        r"|minorenn[ei]|(?:un|do|tre|quattor|quin|se)dicenn[ei]|minor[ei] coinvolt[io])\b", re.I), False),
+    ("Riforma o nuova legge", 1, re.compile(
+        r"\b(?:reform|riforma|(?-i:Acts?|ACT)|bill|disegno di legge|proposta di (?:regolamento|direttiva|legge)|bans?)\b", re.I), True),
+    ("Divieto o blocco", 1, re.compile(
+        r"\b(?:divieto|vietat[aoei]|vieta|blocca(?:no|t[aoei])?|stop a[il]?|non può più|banned)\b", re.I), True),
+    ("Informativo o promozionale", -1, re.compile(
+        r"\b(?:podcast|annual report|rapporto annuale|relazione annuale|review 20\d\d|edri-gram|newsletter|webinar|workshop|vademecum"
+        r"|consigli|suggerimenti|challenge|elett[oa]|audizione|faq|agenda)\b", re.I), True),
+]
 
 
-def _cerca(regole: dict, testo: str) -> str:
-    for motivo, regex in regole.items():
-        trovato = regex.search(testo)
-        if trovato:
-            return f"{motivo}: «{trovato.group(0).lower()}»"
-    return ""
+def importo_sanzione(testo: str) -> float | None:
+    """Importo in euro più alto citato nel testo, se il testo parla di una sanzione."""
+    if not _RE_SANZIONE.search(testo):
+        return None
+    importi = []
+    for m in _RE_IMPORTO.finditer(testo):
+        numero, scala = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+        numero = re.sub(r"[ \u00a0\u202f]", "", numero)
+        if re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", numero):
+            numero = re.sub(r"[.,]", "", numero)
+        importi.append(float(numero.replace(",", ".")) * _MOLTIPLICATORI.get((scala or "").lower(), 1))
+    return max(importi, default=0.0)
 
 
-def valuta_allarme(titolo: str, testo: str, temi: str) -> tuple[int, str]:
-    """(livello, motivo). `temi` è la colonna temi_rilevati: vuota = fuori tema."""
-    if not temi:
-        return 1, ""
-    if motivo := _cerca(_RE_FORTI, titolo):
-        return 3, motivo
+def _punti_sanzione(importo: float) -> tuple[int, str]:
+    if importo >= 100e6:
+        return 2, "Sanzione oltre 100 milioni"
+    if importo >= 5e6:
+        return 1, "Sanzione oltre 5 milioni"
+    return -1, "Sanzione di importo limitato o non indicato"
+
+
+def valuta_urgenza(titolo: str, testo: str, ong: bool = False, scadenza: str = "",
+                   oggi: date | None = None) -> tuple[int, str]:
+    """(punteggio 1-5, segnali scattati con i punti)."""
     # Le newsletter del Garante contengono più notizie: l'inizio non riguarda il titolo.
-    inizio = "" if testo.startswith("NEWSLETTER N.") else testo[:INIZIO_TESTO]
-    motivo = _cerca(_RE_FORTI, inizio) or _cerca(_RE_MEDI, titolo)
-    return (2, motivo) if motivo else (1, "")
+    corpo = "" if testo.startswith("NEWSLETTER N.") else testo.removeprefix(titolo)[:INIZIO_TESTO]
+    insieme = f"{titolo}\n{corpo}"
+    segnali = [("ONG", 1)] if ong else []
+    if (importo := importo_sanzione(titolo)) is not None:
+        punti, nome = _punti_sanzione(importo)
+        segnali.append((nome, punti))
+    for nome, punti, regex, solo_titolo in _SEGNALI:
+        trovato = regex.search(titolo if solo_titolo else insieme)
+        if trovato:
+            segnali.append((f"{nome}: «{trovato.group(0).lower()}»", punti))
+    if scadenza:
+        giorni = (date.fromisoformat(scadenza) - (oggi or date.today())).days
+        if giorni >= 0:
+            segnali.append((f"Scade il {date.fromisoformat(scadenza):%d/%m/%Y}", 2 if giorni <= GIORNI_SCADENZA else 1))
+    totale = min(5, max(1, BASE + sum(p for _, p in segnali)))
+    return totale, " · ".join(f"{nome} ({punti:+d})" for nome, punti in segnali)

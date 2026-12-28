@@ -2,6 +2,7 @@
 Scraper per le principali testate tech italiane: dai feed RSS tiene solo gli
 articoli su privacy, AI e diritti digitali, scelti per parole chiave.
 """
+import re
 import sys
 from pathlib import Path
 
@@ -13,13 +14,9 @@ logger = setup_logger(__name__)
 
 FONTI_TECH_NEWS: dict[str, str] = {
     # Wired Italia tolta il 2026-12-24: il feed è fermo a luglio 2026.
-    "Punto Informatico":      "https://punto-informatico.it/feed/",
-    "Agenda Digitale":        "https://www.agendadigitale.eu/feed/",
-    "Corriere Comunicazioni": "https://www.corrierecomunicazioni.it/feed/",
-    "Data Manager Online":    "https://datamanager.it/feed/",
-    "Cybersecurity360":       "https://www.cybersecurity360.it/feed/",
-    "Innovation Post":        "https://www.innovationpost.it/feed/",
-    "StartupItalia":          "https://startupitalia.eu/feed",
+    # Le testate tolte il 2026-12-28 sono in nlp/rilevanza.py (FONTI_ESCLUSE).
+    "Agenda Digitale":  "https://www.agendadigitale.eu/feed/",
+    "Cybersecurity360": "https://www.cybersecurity360.it/feed/",
 }
 
 # Senza almeno una di queste parole l'articolo è scartato (hardware, gaming,
@@ -29,12 +26,21 @@ KEYWORD_RILEVANZA: frozenset[str] = frozenset({
     "intelligenza artificiale", "ai act", "algoritmo", "machine learning",
     "sorveglianza", "riconoscimento facciale", "biometrico",
     "cybersecurity", "sicurezza informatica", "ransomware", "data breach",
-    "dsa", "dma", "nis2", "regolamento", "normativa", "direttiva",
+    "nis2", "regolamento", "normativa", "direttiva",
     "diritti digitali", "libertà digitale", "censura", "agcom",
-    "garante", "sanzione", "multa", "data protection",
+    "sanzion", "data protection",
     "fake news", "disinformazione", "moderazione contenuti",
-    "open source", "trasparenza algoritmica", "bias",
+    "open source", "trasparenza algoritmica",
 })
+# A parola intera: come parti di parola danno falsi positivi ("multa" in "simultanea").
+_RE_RILEVANTE = re.compile(
+    r"\b(?:dsa|dma|bias|garante|mult[ae]|spyware|malware|malevol[aei]|phishing|smishing|hacker|sfruttamento attivo"
+    r"|minacci[ae] cyber|attacc(?:o|hi) informatic[oi]|chatbot|deepfake|crittografia|videosorveglianza"
+    r"|biometri(?:a|che|ci|ca))\b", re.I)
+
+
+def e_rilevante_it(testo: str) -> bool:
+    return contiene(testo, KEYWORD_RILEVANZA) or bool(_RE_RILEVANTE.search(testo))
 
 
 def scarica_tech_news() -> list[dict]:
@@ -44,7 +50,7 @@ def scarica_tech_news() -> list[dict]:
         for voce in esaminati:
             titolo, sommario = leggi_voce(voce)
             testo = f"{titolo} {sommario}".strip()
-            if titolo and contiene(testo, KEYWORD_RILEVANZA):
+            if titolo and e_rilevante_it(testo):
                 documenti.append(documento("tech_news", "articolo", titolo, testo, voce.get("link", ""),
                                            data_voce(voce), nome_testata=testata))
         logger.info("%s: %d rilevanti su %d esaminati", testata, len(documenti) - prima, len(esaminati))
