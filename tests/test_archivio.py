@@ -45,3 +45,22 @@ def test_csv_non_valido_non_scrive_nulla(cartelle):
     with pytest.raises(ValueError):
         sincronizza(raw, arch)
     assert not list(arch.iterdir())
+
+
+def test_testi_tradotti_contano_per_url(cartelle):
+    raw, arch = cartelle
+    testa = "url,hash_contenuto,titolo,titolo_originale\n"
+    (arch / NOME).write_text(testa + "u1,h1,Ciao,Salut\nu2,h2,Salut,Salut\n", encoding="utf-8")
+    (raw / NOME).write_text(
+        testa
+        + "u1,h3,Salve,Salut\n"  # altra traduzione: doppione
+        + "u1,h4,Salut,Salut\n"  # traduzione fallita, ma quella buona c'è già: doppione
+        + "u2,h5,Ciao,Salut\n"  # prima traduzione riuscita: entra
+        + "u2,h6,Salve,Salut\n"  # seconda traduzione: doppione
+        + "u3,h7,Salut,Salut\n"  # indirizzo nuovo: entra
+        + ",h8,Ciao,Salut\n,h9,Salve,Salut\n",  # senza url si confronta il testo
+        encoding="utf-8",
+    )
+    assert sincronizza(raw, arch) == {NOME: (6, 4)}
+    righe = (arch / NOME).read_text(encoding="utf-8").splitlines()[3:]
+    assert [r.split(",")[1] for r in righe] == ["h5", "h7", "h8", "h9"]

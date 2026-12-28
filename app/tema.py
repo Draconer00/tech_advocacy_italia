@@ -115,9 +115,7 @@ CSS_COMPONENTI = """
 .rd .chip{font-size:.72rem;padding:2px 8px;border-radius:3px;background:var(--accent-soft);color:var(--accent);font-weight:500}
 .rd .chip-vuoto{background:var(--neu-soft);color:var(--muted)}
 .rd .pill{font-size:.72rem;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
-.rd .p-neg{background:var(--alarm-soft);color:var(--alarm);border-color:transparent}
-.rd .p-pos{background:var(--pos-soft);color:var(--pos);border-color:transparent}
-.rd .p-neu{background:var(--neu-soft)}
+.rd .p-medio{background:var(--alarm-soft);color:var(--alarm);border-color:transparent}
 .rd .p-alto{background:var(--alarm);color:var(--surface);border-color:var(--alarm);font-weight:600}
 .rd .p-coperto{background:var(--accent-soft);color:var(--accent);border-color:transparent}
 .rd .p-candidato_sottotema{background:var(--pos-soft);color:var(--pos);border-color:transparent}
@@ -379,22 +377,6 @@ def sparkline(valori: list[float], larghezza: int = 120, altezza: int = 30) -> s
             f'<circle cx="{ux:.1f}" cy="{uy:.1f}" r="2.6" class="spark-dot"/></svg>')
 
 
-SENTIMENT = {
-    'neg': ('Libertà ristrette', 'p-neg'),
-    'pos': ('Diritti tutelati', 'p-pos'),
-    'neu': ('Neutrale', 'p-neu'),
-}
-
-
-def classe_sentiment(valore) -> str:
-    v = str(valore or '').upper()
-    if v.startswith('NEG'):
-        return 'neg'
-    if v.startswith('POS'):
-        return 'pos'
-    return 'neu'
-
-
 def _data_it(valore) -> str:
     try:
         d = pd.to_datetime(valore, errors='coerce')
@@ -406,8 +388,9 @@ def _data_it(valore) -> str:
 def doc_card(r: dict, estratto: int = 0) -> str:
     """Scheda di un documento. `r` usa le colonne della vista unificata
     (dati.carica_dati_unificati): canale, sottofonte, data, titolo, url, temi,
-    sentiment, ambito_geografico, livello_allarme, entita, ong_collegata, ong_link_score."""
-    alto = pd.to_numeric(r.get('livello_allarme'), errors='coerce') >= 3
+    ambito_geografico, livello_allarme, allarme_motivo, entita, titolo_originale."""
+    livello = pd.to_numeric(r.get('livello_allarme'), errors='coerce')
+    alto = livello >= 3
     sorgente = ' · '.join(x for x in [esc(r.get('canale')), esc(r.get('sottofonte'))] if x)
     titolo = esc(r.get('titolo')) or '(senza titolo)'
     url = str(r.get('url') or '').strip()
@@ -416,14 +399,19 @@ def doc_card(r: dict, estratto: int = 0) -> str:
     temi = [t for t in str(r.get('temi') or '').split('|') if t.strip()]
     chips = ''.join(f'<span class="chip">{esc(t)}</span>' for t in temi) or \
         '<span class="chip chip-vuoto">Nessun tema</span>'
-    s_lbl, s_cls = SENTIMENT[classe_sentiment(r.get('sentiment'))]
-    pills = f'<span class="pill {s_cls}">{s_lbl}</span>'
+    pills = ''
     if r.get('ambito_geografico'):
         pills += f'<span class="pill">{esc(r.get("ambito_geografico"))}</span>'
-    if alto:
-        pills += '<span class="pill p-alto">Allarme alto</span>'
+    motivo = str(r.get('allarme_motivo') or '')
+    if livello >= 2:
+        nome = 'Allarme alto' if alto else 'Da seguire'
+        pills += (f'<span class="pill {"p-alto" if alto else "p-medio"}">'
+                  f'{nome}{" · " + esc(motivo) if motivo else ""}</span>')
     if r.get('manuale'):
         pills += '<span class="pill p-manuale">Inserito a mano</span>'
+    originale = str(r.get('titolo_originale') or '')
+    if originale and originale != str(r.get('titolo')):
+        pills += '<span class="pill">Traduzione automatica</span>'
     ents = ''
     entita = r.get('entita') or []
     if entita:
@@ -435,11 +423,8 @@ def doc_card(r: dict, estratto: int = 0) -> str:
         if testo:
             txt = f'<p class="doc-txt">{esc(testo[:estratto])}{"…" if len(testo) > estratto else ""}</p>'
     piede = ''
-    ong = str(r.get('ong_collegata') or '').strip()
-    if ong and ong.lower() != 'nan':
-        score = pd.to_numeric(r.get('ong_link_score'), errors='coerce')
-        s = f' (score {int(score)})' if pd.notna(score) else ''
-        piede = f'ONG collegata: {esc(ong)}{s}'
+    if originale and originale != str(r.get('titolo')):
+        piede = f'Titolo originale: {esc(originale)}'
     return (f'<article class="doc{" doc-alto" if alto else ""}"><div class="doc-top">'
             f'<span class="doc-src">{sorgente}</span><time>{_data_it(r.get("data"))}</time></div>'
             f'<h4>{h4}</h4>{txt}<div class="doc-tags">{chips}{pills}</div>{ents}'

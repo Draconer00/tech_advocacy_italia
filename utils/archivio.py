@@ -6,6 +6,9 @@ Uso: python utils/archivio.py <cartella_archivio>
 Ogni *_sample.csv diventa l'unione delle due parti, scritta in entrambe.
 Append-only: a parità di (url, hash_contenuto) vince la riga già in archivio,
 quindi restano la prima data di raccolta e tutte le versioni di un testo.
+Eccezione per i testi tradotti (titolo_originale compilato): la traduzione
+automatica cambia da un giorno all'altro, quindi conta solo l'url. Una seconda
+versione entra solo se la prima era rimasta in lingua originale.
 Un CSV illeggibile o senza le colonne chiave interrompe tutto prima di scrivere.
 """
 import os
@@ -29,9 +32,24 @@ def _leggi(percorso: Path) -> pd.DataFrame:
 
 def unisci(archivio: pd.DataFrame, nuovi: pd.DataFrame) -> pd.DataFrame:
     """Righe d'archivio intatte e nello stesso ordine, più le sole righe inedite."""
-    viste = set(archivio[CHIAVE].itertuples(index=False, name=None))
-    inedite = [k not in viste for k in nuovi[CHIAVE].itertuples(index=False, name=None)]
-    aggiunte = nuovi[inedite].drop_duplicates(subset=CHIAVE, keep="first")
+    viste, url_visti, url_tradotti = set(), set(), set()
+
+    def inedita(riga: dict) -> bool:
+        url, chiave = riga["url"], (riga["url"], riga["hash_contenuto"])
+        originale = riga.get("titolo_originale")
+        tradotta = bool(originale) and riga.get("titolo") != originale
+        nuova = chiave not in viste
+        if nuova and url and originale:
+            nuova = url not in url_visti or (tradotta and url not in url_tradotti)
+        viste.add(chiave)
+        url_visti.add(url)
+        if tradotta:
+            url_tradotti.add(url)
+        return nuova
+
+    for riga in archivio.to_dict("records"):
+        inedita(riga)
+    aggiunte = nuovi[[inedita(r) for r in nuovi.to_dict("records")]]
     return pd.concat([archivio, aggiunte], ignore_index=True).fillna("")
 
 

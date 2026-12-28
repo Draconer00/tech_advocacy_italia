@@ -1,24 +1,23 @@
 """
-Scraper per i regolatori privacy europei (attualmente EDPB e CNIL — vedi
+Scraper per i regolatori privacy europei (attualmente EDPB, EDPS e CNIL — vedi
 sotto per gli enti valutati e scartati): i contenuti non italiani vengono
 tradotti automaticamente prima del salvataggio.
 """
 import os
 import sys
 import hashlib
-import time
 from datetime import datetime
 
 import feedparser
 import pandas as pd
 from bs4 import BeautifulSoup
-from deep_translator import GoogleTranslator
 
 _ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 from utils.logger_config import setup_logger
+from utils.traduzione import traduci_in_italiano
 
 logger = setup_logger(__name__)
 
@@ -33,17 +32,11 @@ logger = setup_logger(__name__)
 # restituiscono HTML o 404 al posto di XML. Riprovare periodicamente, o valutare
 # scraping HTML della pagina notizie se questi enti diventano prioritari.
 #
-# EDPS (European Data Protection Supervisor) valutato e NON aggiunto il
-# 2026-08-29: nessun feed RSS raggiungibile via richiesta diretta. Ogni
-# percorso provato (/rss.xml, /rss_en.xml, /node/feed, i percorsi sotto
-# press-publications/press-news) restituisce 404 pulito oppure 202 con body
-# vuoto — il dominio edps.europa.eu è dietro un bot-challenge che non
-# risponde a richieste non browser. Da riverificare con un browser reale
-# (o headless) se questa fonte diventa prioritaria; per ora nessun URL
-# aggiunto per evitare di fare affidamento su un endpoint mai confermato.
-FONTI_RSS: dict[str, str] = {
-    "EDPB (Unione Europea)": "https://www.edpb.europa.eu/rss.xml",
-    "CNIL (Francia)":        "https://www.cnil.fr/fr/rss.xml",
+# EDPS aggiunto il 2026-12-24: il feed ora risponde a /feed/news_en.
+FONTI_RSS: dict[str, tuple[str, str]] = {  # ente: (url, lingua)
+    "EDPB (Unione Europea)": ("https://www.edpb.europa.eu/feed/news_en", "en"),
+    "EDPS (Unione Europea)": ("https://www.edps.europa.eu/feed/news_en", "en"),
+    "CNIL (Francia)":        ("https://www.cnil.fr/fr/rss.xml", "fr"),
 }
 
 
@@ -54,52 +47,17 @@ def pulisci_html(testo_sporco: str) -> str:
     return BeautifulSoup(testo_sporco, "html.parser").text.strip()
 
 
-# Firma della pagina di errore generica di Google (Google Frontend), osservata
-# in produzione il 2026-08-29: quando l'endpoint gratuito translate.google.com
-# usato da deep_translator viene rate-limitato, risponde con HTTP 200 e questo
-# testo al posto di una vera traduzione. GoogleTranslator.translate() non
-# solleva eccezioni in questo caso (lo status non è 429/500), quindi la pagina
-# di errore finiva silenziosamente salvata come titolo/sommario tradotto: 6
-# righe su 40 in rss_eu_sample.csv avevano questo identico testo al posto del
-# contenuto reale. Firma scelta SENZA apostrofo: il testo reale usa un
-# apostrofo tipografico (’, U+2019) non quello dritto ('), un primo tentativo
-# con "that's an error" non ha quindi individuato la stringa reale.
-_FIRMA_ERRORE_GOOGLE = "error 500 (server error)"
-
-
-def _e_traduzione_valida(testo: str) -> bool:
-    return bool(testo) and _FIRMA_ERRORE_GOOGLE not in testo.lower()
-
-
-def traduci_in_italiano(testo: str, lingua_origine: str = 'auto') -> str:
-    """Traduce il testo in italiano via Google Translate (max 4999 caratteri).
-    Ritorna il testo originale se la traduzione fallisce o se l'endpoint
-    gratuito restituisce una pagina di errore invece di una traduzione."""
-    if not testo or len(testo) < 3:
-        return testo
-    try:
-        traduttore = GoogleTranslator(source=lingua_origine, target='it')
-        tradotto = traduttore.translate(testo[:4999])
-        if not _e_traduzione_valida(tradotto):
-            logger.warning("Traduzione non valida (pagina di errore Google), mantengo il testo originale")
-            return testo
-        return tradotto
-    except Exception as e:
-        logger.warning("Errore traduzione: %s", e)
-        return testo
-
-
 def caccia_rss_istituzionali() -> pd.DataFrame:
     """Scarica e traduce le ultime notizie dagli RSS dei regolatori europei."""
     logger.info("Avvio RSS scraper europeo (%d fonti)", len(FONTI_RSS))
     notizie = []
 
-    for ente, url in FONTI_RSS.items():
+    for ente, (url, lingua) in FONTI_RSS.items():
         logger.info("Connessione a: %s", ente)
         try:
             feed = feedparser.parse(url)
-            if feed.bozo != 0 and not hasattr(feed, 'entries'):
-                logger.warning("Feed non leggibile: %s", ente)
+            if not feed.entries:
+                logger.warning("Nessuna notizia da %s: feed vuoto o indirizzo cambiato (%s)", ente, url)
                 continue
 
             for notizia in feed.entries[:5]:
@@ -110,9 +68,8 @@ def caccia_rss_istituzionali() -> pd.DataFrame:
                 link = notizia.get('link', '')
                 data_raw = notizia.get('published', notizia.get('updated', ''))
 
-                time.sleep(1)  # evita rate-limit Google Translate
-                titolo_ita = traduci_in_italiano(titolo_orig)
-                sommario_ita = traduci_in_italiano(sommario_orig)
+                titolo_ita = traduci_in_italiano(titolo_orig, lingua)
+                sommario_ita = traduci_in_italiano(sommario_orig, lingua)
 
                 testo_completo = f"{titolo_ita} {sommario_ita}"
                 hash_contenuto = hashlib.sha256(testo_completo.encode('utf-8')).hexdigest()
@@ -133,6 +90,7 @@ def caccia_rss_istituzionali() -> pd.DataFrame:
                     'ente_origine':       ente,
                     'titolo_originale':   titolo_orig,
                     'sommario_italiano':  sommario_ita,
+                    'testo_originale':    f"{titolo_orig} {sommario_orig}".strip(),
                 })
                 logger.debug("Trovata: %s", titolo_orig[:60])
 

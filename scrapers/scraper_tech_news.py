@@ -24,7 +24,7 @@ logger = setup_logger(__name__)
 # Testate tech italiane con copertura su privacy, AI e diritti digitali.
 # Tutte le fonti hanno feed RSS pubblici e gratuiti.
 FONTI_TECH_NEWS: dict[str, str] = {
-    "Wired Italia":           "https://www.wired.it/rss/",
+    # Wired Italia tolta il 2026-12-24: il feed è fermo a luglio 2026.
     "Punto Informatico":      "https://punto-informatico.it/feed/",
     "Agenda Digitale":        "https://www.agendadigitale.eu/feed/",
     "Corriere Comunicazioni": "https://www.corrierecomunicazioni.it/feed/",

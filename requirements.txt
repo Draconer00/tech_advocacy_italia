@@ -6,7 +6,6 @@
 pandas==2.3.3
 numpy==2.4.2
 python-dotenv==1.2.2
-joblib==1.5.3
 psutil==7.2.2
 
 # --- Scraping ---
@@ -14,7 +13,6 @@ requests==2.32.5
 beautifulsoup4==4.14.3
 lxml==6.0.2
 feedparser==6.0.12
-deep-translator==1.11.4
 
 # --- NLP ---
 spacy==3.8.11
@@ -22,6 +20,7 @@ scikit-learn==1.8.0
 transformers==5.5.4
 torch==2.7.1
 sentence-transformers==5.4.1
+sentencepiece==0.2.3   # tokenizer dei modelli di traduzione Opus-MT
 bertopic==0.17.4
 umap-learn==0.5.12   # topic discovery (imported directly by nlp/topic_discovery.py)
 hdbscan==0.8.42      # topic discovery (imported directly by nlp/topic_discovery.py)

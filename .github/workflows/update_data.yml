@@ -145,7 +145,7 @@ jobs:
   # ==============================================
   scraper-rss-eu:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15  # include la traduzione locale
     continue-on-error: true
 
     steps:
@@ -155,6 +155,12 @@ jobs:
         with:
           python-version: '3.12'
           cache: 'pip'
+
+      - name: Cache modelli di traduzione (HuggingFace)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: ${{ runner.os }}-traduzione-scraper-rss-eu-${{ hashFiles('utils/traduzione.py') }}
 
       # pip non ritenta i 504 di GitHub (requirements.txt include il wheel del
       # modello spaCy da GitHub Releases): retry con attesa crescente. I pacchetti
@@ -385,7 +391,7 @@ jobs:
   # ==============================================
   scraper-feeds:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20  # include la traduzione locale
     continue-on-error: true
 
     steps:
@@ -395,6 +401,12 @@ jobs:
         with:
           python-version: '3.12'
           cache: 'pip'
+
+      - name: Cache modelli di traduzione (HuggingFace)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: ${{ runner.os }}-traduzione-scraper-feeds-${{ hashFiles('utils/traduzione.py') }}
 
       # pip non ritenta i 504 di GitHub (requirements.txt include il wheel del
       # modello spaCy da GitHub Releases): retry con attesa crescente. I pacchetti
@@ -560,14 +572,6 @@ jobs:
           git add -- .gitattributes *_sample.csv
           git diff --cached --quiet || git commit -m "Dati del $(date -u +%F)"
           git push
-
-      # Riaddestra il modello di urgenza (Active Learning) dalle correzioni umane
-      # versionate in data/processed/training_data_feedback.csv. Non fallisce il
-      # job se le correzioni sono insufficienti: train_impact_classifier() logga
-      # e ritorna False, i documenti useranno il punteggio neutro di default.
-      - name: Allena modello urgenza (Active Learning)
-        run: python nlp/train_impact_model.py
-        continue-on-error: true
 
       - name: Analisi NLP
         run: python nlp/text_analysis.py

@@ -1,6 +1,6 @@
 """
-Esecuzione end-to-end della pipeline: scraper -> analisi NLP -> training del
-modello di urgenza -> avvio della dashboard.
+Esecuzione end-to-end della pipeline: scraper -> analisi NLP -> avvio
+della dashboard.
 
 Pensato per essere lanciato con un comando solo (`python run_pipeline.py`),
 sia manualmente sia da uno scheduler locale. In CI (GitHub Actions) gli stessi
@@ -69,16 +69,11 @@ def main():
     if os.path.exists("nlp/text_analysis.py"):
         run_command([sys.executable, "nlp/text_analysis.py"])
     
-    # 4. Train Impact Model (Active Learning Livello 3)
-    print("\n--- Training Impact Prediction Model ---")
-    if os.path.exists("nlp/train_impact_model.py"):
-        run_command([sys.executable, "nlp/train_impact_model.py"])
-
     # I dati non vengono versionati nel repo (design del paper: data not in repo).
     # La persistenza è responsabilità dell'operatore; la pipeline non fa più
     # git add/commit/push automatici, che rischiavano di committare codice WIP.
 
-    # 5. Avvia Dashboard
+    # 4. Avvia Dashboard
     print("\n--- Avvio Dashboard ---")
     print("✅ Pipeline completata. Apertura dashboard in corso...")
     print("🌐 La dashboard sarà disponibile all'indirizzo: http://localhost:8501")

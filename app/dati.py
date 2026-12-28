@@ -13,7 +13,6 @@ from __future__ import annotations
 import ast
 import logging
 import os
-import sqlite3
 import sys
 from datetime import datetime
 
@@ -33,7 +32,6 @@ log = logging.getLogger(__name__)
 
 CARTELLA_PROCESSED = os.path.join(CARTELLA_ROOT, 'data', 'processed')
 CARTELLA_RAW = os.path.join(CARTELLA_ROOT, 'data', 'raw')
-PERCORSO_DB = os.path.join(CARTELLA_ROOT, 'data', 'tech_advocacy.db')
 PERCORSO_FEEDBACK = os.path.join(CARTELLA_PROCESSED, 'training_data_feedback.csv')
 PERCORSO_POSIZIONI_ONG = os.path.join(CARTELLA_PROCESSED, 'ong_posizioni_permanenti.csv')
 
@@ -70,32 +68,12 @@ def _lista_da_stringa(x):
 
 
 def carica_dati_garante() -> pd.DataFrame:
-    """Provvedimenti del Garante da SQLite (più veloce), fallback su CSV."""
-    if os.path.exists(PERCORSO_DB):
-        try:
-            conn = sqlite3.connect(PERCORSO_DB)
-            # provvedimenti_analyzed contiene l'unione di TUTTE le fonti: filtrare
-            # per fonte_origine è indispensabile, altrimenti articoli di altre
-            # fonti verrebbero mostrati come provvedimenti del Garante.
-            df = pd.read_sql(
-                "SELECT * FROM provvedimenti_analyzed WHERE fonte_origine = 'Garante Privacy GPDP'", conn)
-            conn.close()
-            if not df.empty:
-                if 'Entita_Coinvolte' in df.columns:
-                    df['Entita_Coinvolte'] = df['Entita_Coinvolte'].apply(_lista_da_stringa)
-                return df
-        except Exception as e:  # noqa: BLE001 — fallback esplicito su CSV, loggato
-            log.warning("Errore lettura SQLite (%s): fallback su CSV", e)
-    df = _leggi_processed('gpdp_analyzed')
-    if not df.empty and 'Entita_Coinvolte' in df.columns:
-        df['Entita_Coinvolte'] = df['Entita_Coinvolte'].apply(_lista_da_stringa)
-    return df
+    return _leggi_processed('gpdp_analyzed')
 
 
 def carica_dati_gnews() -> pd.DataFrame:
     df = _leggi_processed('gnews_analyzed')
     if not df.empty:
-        df['ong_collegata'] = df.get('ong_collegata', "")
         df['fonte'] = 'GNews'
     return df
 
@@ -164,8 +142,7 @@ FONTI_UNIFICATE: list[tuple[str, str, str, str, str, str | None]] = [
 # dell'organizzazione (ground truth del publisher).
 
 COLONNE_UNIFICATE = ['data', 'titolo', 'fonte', 'tipo', 'categoria', 'canale', 'sottofonte', 'url',
-                     'sentiment', 'ambito_geografico', 'livello_allarme', 'temi', 'entita',
-                     'ong_collegata', 'ong_link_score', 'testo', 'manuale']
+                     'ambito_geografico', 'livello_allarme', 'allarme_motivo', 'temi', 'entita', 'testo', 'manuale', 'titolo_originale']
 
 _TIPO_FONTE_A_CATEGORIA = {
     'istituzionale': 'Ufficiale', 'media': 'Stampa',
@@ -201,21 +178,40 @@ def _pulito(v) -> str:
 
 def _riga_unificata(row, fonte: str, tipo: str, categoria: str, canale: str, sottofonte: str = '') -> dict:
     return {
-        'data': row.get('data_pubblicazione', row.get('Data', datetime.now().date().isoformat())),
+        'data': row.get('data_pubblicazione', row.get('Data')),
         'titolo': row.get('titolo', row.get('Titolo', '')),
         'fonte': fonte, 'tipo': tipo, 'categoria': categoria,
         'canale': canale, 'sottofonte': _pulito(sottofonte),
         'url': row.get('url', row.get('Link', '')),
-        'sentiment': row.get('Sentiment_Direzione', 'NEUTRALE'),
         'ambito_geografico': row.get('Ambito_Geografico', row.get('area_geografica', 'Italia')),
-        'livello_allarme': row.get('livello_allarme', 2),
+        'livello_allarme': row.get('livello_allarme', 1),
+        'allarme_motivo': _pulito(row.get('allarme_motivo', '')),
         'temi': _pulito(row.get('temi_rilevati', '')),
         'entita': _entita(row.get('Entita_Coinvolte')),
-        'ong_collegata': _pulito(row.get('ong_collegata', '')),
-        'ong_link_score': row.get('ong_link_score'),
         'testo': _pulito(row.get('testo_completo', '')),
         'manuale': _pulito(row.get('fonte', '')) == 'manuale',
+        'titolo_originale': _pulito(row.get('titolo_originale', '')),
     }
+
+
+def _applica_correzioni(df: pd.DataFrame) -> pd.DataFrame:
+    """Le correzioni dell'operatore (per titolo, l'ultima vince) prevalgono sulle regole."""
+    fb = load_feedback(PERCORSO_FEEDBACK)
+    if fb.empty:
+        return df
+    fb = fb[fb['errore_segnalato'].astype(str).str.lower().isin(['true', '1'])]
+    titoli = df['titolo'].astype(str).str.strip()
+
+    corretto = pd.to_numeric(fb['livello_allarme_corretto'], errors='coerce').clip(1, 3)
+    cambiati = corretto.notna() & (corretto != pd.to_numeric(fb['livello_allarme'], errors='coerce'))
+    livelli = titoli.map(dict(zip(fb.loc[cambiati, 'titolo'].astype(str).str.strip(), corretto[cambiati])))
+    df.loc[livelli.notna(), 'livello_allarme'] = livelli[livelli.notna()]
+    df.loc[livelli.notna(), 'allarme_motivo'] = 'Corretto a mano'
+
+    aree = fb[fb['categoria_corretta'].isin(['Italia', 'Europa', 'USA / Internazionale', 'Asia'])]
+    nuove = titoli.map(dict(zip(aree['titolo'].astype(str).str.strip(), aree['categoria_corretta'])))
+    df.loc[nuove.notna(), 'ambito_geografico'] = nuove[nuove.notna()]
+    return df
 
 
 def carica_dati_unificati() -> pd.DataFrame:
@@ -241,12 +237,12 @@ def carica_dati_unificati() -> pd.DataFrame:
     df = pd.DataFrame(righe)
     df['data'] = pd.to_datetime(df['data'], errors='coerce', format='mixed', utc=True).dt.date
     df['livello_allarme'] = pd.to_numeric(df['livello_allarme'], errors='coerce')
-    return df.sort_values('data', ascending=False).reset_index(drop=True)
+    return _applica_correzioni(df).sort_values('data', ascending=False).reset_index(drop=True)
 
 
 def prepara_master(df_unificato: pd.DataFrame) -> pd.DataFrame:
-    """Vista master: deduplicata per (titolo, fonte), più recente prima."""
-    df = df_unificato.drop_duplicates(subset=['titolo', 'fonte'], keep='first').copy()
+    """Vista master: deduplicata per (titolo, fonte, url), più recente prima."""
+    df = df_unificato.drop_duplicates(subset=['titolo', 'fonte', 'url'], keep='first').copy()
     df['data'] = pd.to_datetime(df['data'], errors='coerce', format='mixed', utc=True).dt.date
     return df.sort_values('data', ascending=False, na_position='last').reset_index(drop=True)
 

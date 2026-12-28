@@ -1,21 +1,16 @@
 """
 Scraper per le organizzazioni della società civile (ONG) monitorate dal
-progetto: aggrega i loro feed RSS, applica una deduplicazione semantica
-(oltre a quella per hash) e arricchisce ogni notizia con il profilo
+progetto: aggrega i loro feed RSS e arricchisce ogni notizia con il profilo
 dell'organizzazione che l'ha pubblicata.
 """
 import os
 import sys
 import hashlib
-import pickle
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 
 import feedparser
-import numpy as np
 import pandas as pd
-from sentence_transformers import SentenceTransformer
-from sklearn.metrics.pairwise import cosine_similarity
 
 _ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 if _ROOT not in sys.path:
@@ -255,86 +250,29 @@ def _classifica_livello_allarme(titolo: str) -> int:
         return 1
 
 
-# Deduplicazione semantica via embedding: due notizie con testo diverso ma
-# significato equivalente (es. lo stesso comunicato ripreso da fonti diverse)
-# vengono riconosciute come duplicate anche se l'hash del contenuto differisce.
-SIMILARITY_THRESHOLD = 0.88
-EMBEDDING_MODEL = "paraphrase-multilingual-MiniLM-L12-v2"
-
-model = None
-def get_embedding_model():
-    global model
-    if model is None:
-        logger.info("Caricamento modello embedding: %s", EMBEDDING_MODEL)
-        model = SentenceTransformer(EMBEDDING_MODEL, device='cpu')
-    return model
-
-def load_embeddings_cache():
-    cartella_script = os.path.dirname(os.path.abspath(__file__))
-    cache_path = os.path.join(cartella_script, '..', 'data', 'processed', 'embeddings_cache.pkl')
-    if os.path.exists(cache_path):
-        with open(cache_path, 'rb') as f:
-            return pickle.load(f)
-    return {}
-
-def save_embeddings_cache(cache):
-    cartella_script = os.path.dirname(os.path.abspath(__file__))
-    cache_path = os.path.join(cartella_script, '..', 'data', 'processed', 'embeddings_cache.pkl')
-    os.makedirs(os.path.dirname(cache_path), exist_ok=True)
-    with open(cache_path, 'wb') as f:
-        pickle.dump(cache, f)
-
-def is_duplicate_semantic(testo: str) -> bool:
-    model = get_embedding_model()
-    cache = load_embeddings_cache()
-    
-    # Calcola embedding nuova notizia
-    new_embedding = model.encode(testo, show_progress_bar=False)
-    
-    # Se cache vuota non ci sono duplicati
-    if not cache:
-        cache[hash(testo)] = new_embedding
-        save_embeddings_cache(cache)
-        return False
-    
-    # Calcola similarità con tutti gli embedding esistenti
-    all_embeddings = np.array(list(cache.values()))
-    similarities = cosine_similarity(new_embedding.reshape(1, -1), all_embeddings)[0]
-    max_similarity = np.max(similarities)
-    
-    if max_similarity > SIMILARITY_THRESHOLD:
-        return True
-    
-    # Aggiungi alla cache se non duplicato
-    cache[hash(testo)] = new_embedding
-    save_embeddings_cache(cache)
-    return False
-
-
 def scrape_comunicati_ong():
     """
     Estrae le ultime campagne dai feed RSS delle principali ONG
-    italiane ed europee attive su diritti digitali e tech advocacy,
-    scartando i duplicati semantici prima del salvataggio.
+    italiane ed europee attive su diritti digitali e tech advocacy.
+    I doppioni si riconoscono dall'url, nell'archivio e nell'analisi.
     """
+    # Senza feed utilizzabile al 2026-12-24, quindi non interrogate: AI Forensics,
+    # Italiani Senza Cittadinanza (404), Slow Web, NINA (sito irraggiungibile),
+    # Amnesty Italia (500), Consiglio d'Europa (403). Il profilo resta in PROFILI_ONG.
+    # Amnesty International è in feeds.csv (serve il filtro), EDPS in scraper_rss_eu.
     fonti_ong = {
         # --- Core Tech Advocacy & Privacy ---
-        "Privacy Network": "https://www.privacynetwork.it/feed/",
+        "Privacy Network": "https://privacy-network.it/feed/",
         "Hermes Center": "https://www.hermescenter.org/feed/",
         "EDRi (Europa)": "https://edri.org/feed/",
         "Noyb (Privacy UE)": "https://noyb.eu/en/rss.xml",
         "AlgorithmWatch": "https://algorithmwatch.org/en/feed/",
-        "AI Forensics": "https://aiforensics.org/feed.xml",
-        "Slow Web": "https://www.slow-web.it/feed/",
-        "NINA": "https://ninabot.org/feed/", # Not Intelligent Not Artificial
         
         # --- Diritti Civili, Sociali & Trasparenza ---
         "The Good Lobby Italia": "https://www.thegoodlobby.it/feed/",
-        "Amnesty Italia": "https://www.amnesty.it/feed/",
         "Antigone": "https://www.antigone.it/news?format=feed&type=rss",
-        "Italiani Senza Cittadinanza": "https://italianisenzacittadinanza.it/feed/",
         "SOMO (Multinazionali)": "https://www.somo.nl/feed/",
-        "STRALI": "https://www.strali.org/blog-feed.xml",
+        "STRALI": "https://www.strali.org/feed/",
         
         # --- Organizzazioni Internazionali ---
         "Access Now": "https://www.accessnow.org/feed/",
@@ -343,9 +281,7 @@ def scrape_comunicati_ong():
         "Open Rights Group": "https://www.openrightsgroup.org/feed/",
         
         # --- Istituzioni Europee ---
-        "EDPS Garante Privacy UE": "https://edps.europa.eu/news/rss_en.xml",
         "Commissione Europea DG Connect": "https://digital-strategy.ec.europa.eu/en/rss.xml",
-        "Consiglio d'Europa": "https://www.coe.int/en/web/hrcouncil/rss",
         "AI Act Monitor": "https://artificialintelligenceact.eu/feed/"
     }
     
@@ -359,13 +295,11 @@ def scrape_comunicati_ong():
         try:
             feed = feedparser.parse(url_feed)
             risultati = []
+            if not feed.entries:
+                logger.warning("Nessuna notizia da %s: feed vuoto o indirizzo cambiato (%s)", nome_ong, url_feed)
 
             for entry in feed.entries:
                 testo_completo = f"{entry.title} {getattr(entry, 'summary', '')}"
-                
-                # Scarta la notizia se semanticamente equivalente a una già raccolta
-                if is_duplicate_semantic(testo_completo):
-                    continue
                 
                 hash_contenuto = hashlib.sha256(testo_completo.encode('utf-8')).hexdigest()
                 
@@ -381,7 +315,7 @@ def scrape_comunicati_ong():
                     'tipo_organizzazione': profilo.get('tipo_organizzazione'),
                     'area_geografica': profilo.get('area_geografica'),
                     'descrizione_organizzazione': profilo.get('descrizione', ''),
-                    'data_pubblicazione': getattr(entry, 'published', datetime.now().date().isoformat()),
+                    'data_pubblicazione': getattr(entry, 'published', ''),
                     'data_scraping': datetime.now().isoformat(),
                     'titolo': entry.title,
                     'url': entry.link,
