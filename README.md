@@ -18,13 +18,14 @@ The system monitors over 35 sources continuously, processes documents in Italian
 tech_advocacy_italia/
 │
 ├── scrapers/                  ← Data ingestion layer (10 independent scrapers)
+│   ├── comune.py              ← shared code: feed download (timeout, retries, snapshot on failure), document schema, saving
 │   ├── scraper_gpdp.py        ← Italian Data Protection Authority (web scraper)
-│   ├── scraper_ong.py         ← 23 civil society organisations (RSS feeds)
+│   ├── scraper_ong.py         ← 15 civil society organisations (RSS feeds)
 │   ├── scraper_gnews.py       ← GNews API (requires GNEWS_API_KEY)
-│   ├── scraper_rss_eu.py      ← European regulators: EDPB, CNIL (AEPD, ICO currently unmonitored — no working feed, see FONTI_AGGIUNTIVE.md)
+│   ├── scraper_rss_eu.py      ← European regulators: EDPB, EDPS, CNIL (AEPD, ICO currently unmonitored — no working feed, see FONTI_AGGIUNTIVE.md)
 │   ├── scraper_agcom.py       ← AGCOM communications authority (RSS)
-│   ├── scraper_tech_news.py   ← 8 Italian tech media outlets (relevance-filtered)
-│   ├── scraper_eu_parl.py     ← European Parliament (RSS; Open Data API disabled, see FONTI_AGGIUNTIVE.md)
+│   ├── scraper_tech_news.py   ← 7 Italian tech media outlets (relevance-filtered)
+│   ├── scraper_eu_parl.py     ← European Parliament press releases (RSS, relevance-filtered)
 │   ├── scraper_gazzetta_ufficiale.py ← Italian Gazzetta Ufficiale, series SG/S1/S2 (RSS, relevance-filtered)
 │   ├── scraper_curia.py       ← EU Court of Justice (CJEU) press releases (RSS, relevance-filtered)
 │   └── scraper_feeds.py       ← Generic config-driven RSS (blogs, newsletters, extra institutions) — sources defined in data/utils/feeds.csv, one row per feed
@@ -62,7 +63,7 @@ tech_advocacy_italia/
 
 ```
 GPDP (web)         →  gpdp_sample.csv               ─┐
-14 NGO RSS feeds   →  ong_sample.csv                 │
+15 NGO RSS feeds   →  ong_sample.csv                 │
 GNews API          →  gnews_sample.csv               │
 EU regulators      →  rss_eu_sample.csv              │
 AGCOM RSS          →  agcom_sample.csv               ├─→ text_analysis.py → *_analyzed.csv → SQLite
@@ -236,7 +237,7 @@ python -m streamlit run app/dashboard.py
 
 ## Automated Scheduling
 
-The pipeline is compatible with GitHub Actions and cron scheduling. The workflow in `.github/workflows/` runs daily at 02:17 UTC: scrapers execute, new documents are merged into the persistent archive, the NLP pipeline processes the whole archive, and the results are published as downloadable workflow **artifacts** (raw data, processed data, and SQLite database). Collected data is not versioned in this repository: the raw history lives in a separate **private** data repository, merged append-only by `utils/archivio.py` (setup in [WORKFLOW.md](WORKFLOW.md#persistent-archive)). Until that archive is configured, each run only covers what the sources publish that day. Add `GNEWS_API_KEY` as a GitHub repository secret to enable the news scraper in CI.
+The pipeline is compatible with GitHub Actions and cron scheduling. The workflow in `.github/workflows/` runs daily at 02:17 UTC: a single job runs the scrapers (a source with no data becomes a warning on the run page), new documents are merged into the persistent archive, the NLP pipeline processes the whole archive, and the results are published as downloadable workflow **artifacts** (raw data, processed data, and SQLite database). Collected data is not versioned in this repository: the raw history lives in a separate **private** data repository, merged append-only by `utils/archivio.py` (setup in [WORKFLOW.md](WORKFLOW.md#persistent-archive)). Until that archive is configured, each run only covers what the sources publish that day. Add `GNEWS_API_KEY` as a GitHub repository secret to enable the news scraper in CI.
 
 ---
 

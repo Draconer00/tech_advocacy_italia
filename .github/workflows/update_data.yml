@@ -6,26 +6,20 @@ on:
     - cron: '17 2 * * *'
   workflow_dispatch:
 
-# Le action JS (checkout, setup-python, upload/download-artifact, cache) girano
-# ancora su Node 20, deprecato: GitHub forza Node 24 di default dal 16/06/2026.
-# Anticipiamo qui la migrazione — è l'opt-in documentato e silenzia gli avvisi.
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
 # Un run alla volta: due run paralleli si contenderebbero il push sull'archivio.
 concurrency:
   group: radar-dati
   cancel-in-progress: false
 
+env:
+  # Opt-in documentato a Node 24 per le action, che dichiarano ancora Node 20.
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  ARCHIVIO_REPO: ${{ vars.ARCHIVIO_REPO }}  # es. utente/repo-dati (privato)
+
 jobs:
-
-  # ==============================================
-  # SCRAPER GPDP (solo raccolta, no commit)
-  # ==============================================
-  scraper-gpdp:
+  radar:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
-    continue-on-error: true
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v4
@@ -35,518 +29,52 @@ jobs:
           python-version: '3.12'
           cache: 'pip'
 
-      # pip non ritenta i 504 di GitHub (requirements.txt include il wheel del
-      # modello spaCy da GitHub Releases): retry con attesa crescente. I pacchetti
-      # già installati vengono saltati ai tentativi successivi.
-      - name: Installa dipendenze (con retry)
-        run: |
-          for i in 1 2 3 4; do
-            pip install -r requirements.txt && break
-            if [ "$i" = 4 ]; then exit 1; fi
-            echo "pip install fallito (tentativo $i), nuovo tentativo tra $((i*30))s..."
-            sleep $((i*30))
-          done
-
-      - name: Scraping Garante Privacy
-        run: python scrapers/scraper_gpdp.py
-        continue-on-error: true
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: raw-gpdp-data
-          path: data/raw/gpdp*.csv
-          retention-days: 14
-
-  # ==============================================
-  # SCRAPER ONG (solo raccolta, no commit)
-  # ==============================================
-  scraper-ong:
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    continue-on-error: true
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: 'pip'
-
-      # pip non ritenta i 504 di GitHub (requirements.txt include il wheel del
-      # modello spaCy da GitHub Releases): retry con attesa crescente. I pacchetti
-      # già installati vengono saltati ai tentativi successivi.
-      - name: Installa dipendenze (con retry)
-        run: |
-          for i in 1 2 3 4; do
-            pip install -r requirements.txt && break
-            if [ "$i" = 4 ]; then exit 1; fi
-            echo "pip install fallito (tentativo $i), nuovo tentativo tra $((i*30))s..."
-            sleep $((i*30))
-          done
-
-      - name: Scraping ONG RSS
-        run: python scrapers/scraper_ong.py
-        continue-on-error: true
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: raw-ong-data
-          path: data/raw/ong*.csv
-          retention-days: 14
-
-  # ==============================================
-  # SCRAPER GNEWS (solo raccolta, no commit)
-  # Richiede secret GNEWS_API_KEY nel repository.
-  # ==============================================
-  scraper-gnews:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    continue-on-error: true
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: 'pip'
-
-      # pip non ritenta i 504 di GitHub (requirements.txt include il wheel del
-      # modello spaCy da GitHub Releases): retry con attesa crescente. I pacchetti
-      # già installati vengono saltati ai tentativi successivi.
-      - name: Installa dipendenze (con retry)
-        run: |
-          for i in 1 2 3 4; do
-            pip install -r requirements.txt && break
-            if [ "$i" = 4 ]; then exit 1; fi
-            echo "pip install fallito (tentativo $i), nuovo tentativo tra $((i*30))s..."
-            sleep $((i*30))
-          done
-
-      - name: Scraping GNews
-        run: python scrapers/scraper_gnews.py
-        continue-on-error: true
-        env:
-          GNEWS_API_KEY: ${{ secrets.GNEWS_API_KEY }}
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: raw-gnews-data
-          path: data/raw/gnews*.csv
-          retention-days: 14
-          if-no-files-found: ignore
-
-  # ==============================================
-  # SCRAPER RSS EUROPEO (solo raccolta, no commit)
-  # ==============================================
-  scraper-rss-eu:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15  # include la traduzione locale
-    continue-on-error: true
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: 'pip'
-
-      - name: Cache modelli di traduzione (HuggingFace)
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/huggingface
-          key: ${{ runner.os }}-traduzione-scraper-rss-eu-${{ hashFiles('utils/traduzione.py') }}
-
-      # pip non ritenta i 504 di GitHub (requirements.txt include il wheel del
-      # modello spaCy da GitHub Releases): retry con attesa crescente. I pacchetti
-      # già installati vengono saltati ai tentativi successivi.
-      - name: Installa dipendenze (con retry)
-        run: |
-          for i in 1 2 3 4; do
-            pip install -r requirements.txt && break
-            if [ "$i" = 4 ]; then exit 1; fi
-            echo "pip install fallito (tentativo $i), nuovo tentativo tra $((i*30))s..."
-            sleep $((i*30))
-          done
-
-      - name: Scraping RSS Regolatori Europei
-        run: python scrapers/scraper_rss_eu.py
-        continue-on-error: true
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: raw-rss-eu-data
-          path: data/raw/rss_eu*.csv
-          retention-days: 14
-          if-no-files-found: ignore
-
-  # ==============================================
-  # SCRAPER AGCOM (solo raccolta, no commit)
-  # ==============================================
-  scraper-agcom:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    continue-on-error: true
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: 'pip'
-
-      # pip non ritenta i 504 di GitHub (requirements.txt include il wheel del
-      # modello spaCy da GitHub Releases): retry con attesa crescente. I pacchetti
-      # già installati vengono saltati ai tentativi successivi.
-      - name: Installa dipendenze (con retry)
-        run: |
-          for i in 1 2 3 4; do
-            pip install -r requirements.txt && break
-            if [ "$i" = 4 ]; then exit 1; fi
-            echo "pip install fallito (tentativo $i), nuovo tentativo tra $((i*30))s..."
-            sleep $((i*30))
-          done
-
-      - name: Scraping AGCOM
-        run: python scrapers/scraper_agcom.py
-        continue-on-error: true
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: raw-agcom-data
-          path: data/raw/agcom*.csv
-          retention-days: 14
-          if-no-files-found: ignore
-
-  # ==============================================
-  # SCRAPER TECH NEWS ITALIANE (solo raccolta, no commit)
-  # ==============================================
-  scraper-tech-news:
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    continue-on-error: true
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: 'pip'
-
-      # pip non ritenta i 504 di GitHub (requirements.txt include il wheel del
-      # modello spaCy da GitHub Releases): retry con attesa crescente. I pacchetti
-      # già installati vengono saltati ai tentativi successivi.
-      - name: Installa dipendenze (con retry)
-        run: |
-          for i in 1 2 3 4; do
-            pip install -r requirements.txt && break
-            if [ "$i" = 4 ]; then exit 1; fi
-            echo "pip install fallito (tentativo $i), nuovo tentativo tra $((i*30))s..."
-            sleep $((i*30))
-          done
-
-      - name: Scraping Tech News Italia
-        run: python scrapers/scraper_tech_news.py
-        continue-on-error: true
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: raw-tech-news-data
-          path: data/raw/tech_news*.csv
-          retention-days: 14
-          if-no-files-found: ignore
-
-  # ==============================================
-  # SCRAPER PARLAMENTO EUROPEO (solo raccolta, no commit)
-  # ==============================================
-  scraper-eu-parl:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    continue-on-error: true
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: 'pip'
-
-      # pip non ritenta i 504 di GitHub (requirements.txt include il wheel del
-      # modello spaCy da GitHub Releases): retry con attesa crescente. I pacchetti
-      # già installati vengono saltati ai tentativi successivi.
-      - name: Installa dipendenze (con retry)
-        run: |
-          for i in 1 2 3 4; do
-            pip install -r requirements.txt && break
-            if [ "$i" = 4 ]; then exit 1; fi
-            echo "pip install fallito (tentativo $i), nuovo tentativo tra $((i*30))s..."
-            sleep $((i*30))
-          done
-
-      - name: Scraping Parlamento Europeo (RSS + Open Data API)
-        run: python scrapers/scraper_eu_parl.py
-        continue-on-error: true
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: raw-eu-parl-data
-          path: data/raw/eu_parl*.csv
-          retention-days: 14
-          if-no-files-found: ignore
-
-  # ==============================================
-  # SCRAPER GAZZETTA UFFICIALE (solo raccolta, no commit)
-  # ==============================================
-  scraper-gazzetta:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    continue-on-error: true
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: 'pip'
-
-      # pip non ritenta i 504 di GitHub (requirements.txt include il wheel del
-      # modello spaCy da GitHub Releases): retry con attesa crescente. I pacchetti
-      # già installati vengono saltati ai tentativi successivi.
-      - name: Installa dipendenze (con retry)
-        run: |
-          for i in 1 2 3 4; do
-            pip install -r requirements.txt && break
-            if [ "$i" = 4 ]; then exit 1; fi
-            echo "pip install fallito (tentativo $i), nuovo tentativo tra $((i*30))s..."
-            sleep $((i*30))
-          done
-
-      - name: Scraping Gazzetta Ufficiale
-        run: python scrapers/scraper_gazzetta_ufficiale.py
-        continue-on-error: true
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: raw-gazzetta-data
-          path: data/raw/gazzetta_ufficiale*.csv
-          retention-days: 14
-          if-no-files-found: ignore
-
-  # ==============================================
-  # SCRAPER CJEU / CURIA (solo raccolta, no commit)
-  # ==============================================
-  scraper-curia:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    continue-on-error: true
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: 'pip'
-
-      # pip non ritenta i 504 di GitHub (requirements.txt include il wheel del
-      # modello spaCy da GitHub Releases): retry con attesa crescente. I pacchetti
-      # già installati vengono saltati ai tentativi successivi.
-      - name: Installa dipendenze (con retry)
-        run: |
-          for i in 1 2 3 4; do
-            pip install -r requirements.txt && break
-            if [ "$i" = 4 ]; then exit 1; fi
-            echo "pip install fallito (tentativo $i), nuovo tentativo tra $((i*30))s..."
-            sleep $((i*30))
-          done
-
-      - name: Scraping CJEU (Corte di Giustizia UE)
-        run: python scrapers/scraper_curia.py
-        continue-on-error: true
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: raw-cjeu-data
-          path: data/raw/cjeu*.csv
-          retention-days: 14
-          if-no-files-found: ignore
-
-  # ==============================================
-  # SCRAPER FEEDS (blog/newsletter, config-driven; solo raccolta, no commit)
-  # ==============================================
-  scraper-feeds:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20  # include la traduzione locale
-    continue-on-error: true
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: 'pip'
-
-      - name: Cache modelli di traduzione (HuggingFace)
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/huggingface
-          key: ${{ runner.os }}-traduzione-scraper-feeds-${{ hashFiles('utils/traduzione.py') }}
-
-      # pip non ritenta i 504 di GitHub (requirements.txt include il wheel del
-      # modello spaCy da GitHub Releases): retry con attesa crescente. I pacchetti
-      # già installati vengono saltati ai tentativi successivi.
-      - name: Installa dipendenze (con retry)
-        run: |
-          for i in 1 2 3 4; do
-            pip install -r requirements.txt && break
-            if [ "$i" = 4 ]; then exit 1; fi
-            echo "pip install fallito (tentativo $i), nuovo tentativo tra $((i*30))s..."
-            sleep $((i*30))
-          done
-
-      - name: Scraping feed (blog e newsletter)
-        run: python scrapers/scraper_feeds.py
-        continue-on-error: true
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: raw-feeds-data
-          path: data/raw/feeds*.csv
-          retention-days: 14
-          if-no-files-found: ignore
-
-  # ==============================================
-  # ANALISI NLP & SALVATAGGIO FINALE
-  # Dipende da tutti gli scraper.
-  # continue-on-error sui job scraper garantisce che
-  # questo step parta comunque anche se uno scraper fallisce.
-  # ==============================================
-  analisi-nlp:
-    needs: [scraper-gpdp, scraper-ong, scraper-gnews, scraper-rss-eu,
-            scraper-agcom, scraper-tech-news, scraper-eu-parl,
-            scraper-gazzetta, scraper-curia, scraper-feeds]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30  # l'analisi copre tutto l'archivio, non solo i dati del giorno
-    env:
-      ARCHIVIO_REPO: ${{ vars.ARCHIVIO_REPO }}  # es. utente/repo-dati (privato)
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: 'pip'
-
+      # Traduzione, embedding e temi: una sola copia dei modelli per tutto il run.
       - name: Cache modelli AI (HuggingFace)
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
-          key: ${{ runner.os }}-hf-models-${{ hashFiles('requirements.txt') }}
-          restore-keys: |
-            ${{ runner.os }}-hf-models-
+          key: ${{ runner.os }}-modelli-${{ hashFiles('requirements.txt', 'utils/traduzione.py') }}
+          restore-keys: ${{ runner.os }}-modelli-
 
-      # pip non ritenta i 504 di GitHub (requirements.txt include il wheel del
-      # modello spaCy da GitHub Releases): retry con attesa crescente. I pacchetti
-      # già installati vengono saltati ai tentativi successivi.
+      # torch senza CUDA: i runner non hanno GPU e la versione standard pesa gigabyte.
+      # pip non ritenta i 504 di GitHub (da cui arriva il modello spaCy): retry con
+      # attesa crescente; i pacchetti già installati vengono saltati.
       - name: Installa dipendenze (con retry)
         run: |
           for i in 1 2 3 4; do
-            pip install -r requirements.txt && break
+            pip install "$(grep '^torch==' requirements.txt)" --index-url https://download.pytorch.org/whl/cpu \
+              && pip install -r requirements.txt && break
             if [ "$i" = 4 ]; then exit 1; fi
             echo "pip install fallito (tentativo $i), nuovo tentativo tra $((i*30))s..."
             sleep $((i*30))
           done
 
-      # Tutti i download sono tolleranti ai fallimenti: se uno scraper non ha
-      # prodotto il proprio artifact, l'analisi NLP procede comunque sulle
-      # fonti disponibili (text_analysis.py salta le sorgenti mancanti).
-      - name: Scarica dati GPDP
-        uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: raw-gpdp-data
-          path: data/raw/
+      # Uno scraper che fallisce o si blocca non ferma gli altri. Le fonti senza
+      # dati diventano un avviso nella pagina del run, invece di passare inosservate.
+      - name: Raccolta dalle fonti
+        env:
+          GNEWS_API_KEY: ${{ secrets.GNEWS_API_KEY }}
+        run: |
+          for f in scrapers/scraper_*.py; do
+            echo "::group::$f"
+            timeout 15m python "$f" || echo "::warning::$f non completato (codice $?)"
+            echo "::endgroup::"
+          done
+          for n in agcom cjeu eu_parl feeds gazzetta_ufficiale gnews gpdp ong rss_eu tech_news; do
+            [ -f "data/raw/${n}_sample.csv" ] || echo "::warning::$n: nessun dato raccolto oggi"
+          done
 
-      - name: Scarica dati ONG
-        uses: actions/download-artifact@v4
-        continue-on-error: true
+      - name: Upload dati grezzi del giorno (artifact)
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          name: raw-ong-data
-          path: data/raw/
-
-      - name: Scarica dati GNews
-        uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: raw-gnews-data
-          path: data/raw/
-
-      - name: Scarica dati RSS EU
-        uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: raw-rss-eu-data
-          path: data/raw/
-
-      - name: Scarica dati AGCOM
-        uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: raw-agcom-data
-          path: data/raw/
-
-      - name: Scarica dati Tech News Italia
-        uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: raw-tech-news-data
-          path: data/raw/
-
-      - name: Scarica dati Parlamento Europeo
-        uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: raw-eu-parl-data
-          path: data/raw/
-
-      - name: Scarica dati Gazzetta Ufficiale
-        uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: raw-gazzetta-data
-          path: data/raw/
-
-      - name: Scarica dati CJEU
-        uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: raw-cjeu-data
-          path: data/raw/
-
-      - name: Scarica dati Feed (blog/newsletter)
-        uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: raw-feeds-data
-          path: data/raw/
+          name: raw-data
+          path: |
+            data/raw/*.csv
+            data/snapshots/
+          retention-days: 14
+          if-no-files-found: warn
 
       # Archivio persistente: repo privato separato, perché i testi sono di terzi.
       # Si salva PRIMA dell'NLP, così un errore di analisi non perde la raccolta.
@@ -576,8 +104,8 @@ jobs:
       - name: Analisi NLP
         run: python nlp/text_analysis.py
 
-      # I dati non vengono versionati nel repo (design del paper: data not in repo).
-      # Il run produce output scaricabile come artifact invece di committarlo.
+      # I dati non vengono versionati nel repo (design del paper: data not in repo):
+      # il risultato si scarica come artifact.
       - name: Upload dati processati (artifact)
         if: always()
         uses: actions/upload-artifact@v4
