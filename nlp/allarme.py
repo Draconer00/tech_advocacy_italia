@@ -8,8 +8,8 @@ scattati resta in allarme_motivo, così chi legge può verificare il punteggio.
 I segnali si cercano nel titolo e all'inizio del testo, mai in tutto il
 documento: una parola citata a metà di un articolo lungo non dice di che si tratta.
 
-Pesi scelti a mano sulle 98 notizie etichettate il 2026-12-28; `python
-nlp/valuta_urgenza.py` misura quanto il punteggio segue quelle etichette.
+Pesi scelti a mano sulle 145 notizie etichettate il 2026-12-28 (due fogli);
+`python nlp/valuta_urgenza.py` misura quanto il punteggio segue quelle etichette.
 """
 import re
 from datetime import date
@@ -26,6 +26,12 @@ _SCALA = r"(?:\s*(milion|million|miliard|billion|mila)\w*)?"
 _RE_IMPORTO = re.compile(rf"{_VALUTA}\s*{_NUMERO}{_SCALA}|{_NUMERO}{_SCALA}\s*(?:di |of )?{_VALUTA}", re.I)
 _RE_SANZIONE = re.compile(r"\b(?:sanzion\w*|mult[ae]|multat[aoei]|ammend[ae]|fine[ds]?|penalt(?:y|ies))\b", re.I)
 
+# "Act" è un segnale solo se la legge è nuova: non lo è il nome di una legge già
+# in vigore ("Digital Services Act"), né il verbo ("the EU Must Act Now").
+_NON_NUOVA = "".join(rf"(?<!\b{p} )" for p in (
+    "digital services", "digital markets", "data governance", "the data", "eu data", "ai", "artificial intelligence",
+    "cyber resilience", "online safety", "must", "should", "to"))
+
 # (segnale, punti, regex, solo nel titolo)
 _SEGNALI = [
     ("Sorveglianza o strumenti intrusivi", 1, re.compile(
@@ -35,12 +41,22 @@ _SEGNALI = [
         r"\b(?:refugees?|rifugiat[io]|asylum|migrant[is]?|immigration|journalists?|giornalist[aei]|activists?|attivist[aei]"
         r"|minorenn[ei]|(?:un|do|tre|quattor|quin|se)dicenn[ei]|minor[ei] coinvolt[io])\b", re.I), False),
     ("Riforma o nuova legge", 1, re.compile(
-        r"\b(?:reform|riforma|(?-i:Acts?|ACT)|bill|disegno di legge|proposta di (?:regolamento|direttiva|legge)|bans?)\b", re.I), True),
+        rf"\b(?:reform|riforma|{_NON_NUOVA}(?-i:Acts?|ACT)|bill|disegno di legge|proposta di (?:regolamento|direttiva|legge)|bans?)\b", re.I), True),
+    # Stato scritto da scraper_senato.py: la maggior parte dei testi depositati si ferma lì.
+    ("Disegno di legge non ancora in esame", -2, re.compile(r"\bStato: (?:assegnato \(no esame\)|da assegn)", re.I), False),
+    ("Procedimento di un'autorità", 1, re.compile(
+        r"\b(?:designates|starts enforcing|preliminarily finds|in breach of|opens? (?:formal )?(?:proceedings|investigation|inquiry)"
+        r"|(?:apre|avvia|avviat[ao]|aperta) (?:un[a']? ?)?(?:istruttoria|indagine|procediment\w+))\b", re.I), True),
+    ("Attacco informatico in corso", 2, re.compile(
+        r"\b(?:sfruttament[oi] attiv[oi]|sfruttat[aoei] attivamente|actively exploited|active exploitation"
+        r"|exploited in the wild|zero-day|0-day)\b", re.I), True),
+    ("Truffa in corso", 1, re.compile(r"\b(?:phishing|smishing|truff[ae]|falso rimborso)\b", re.I), True),
     ("Divieto o blocco", 1, re.compile(
         r"\b(?:divieto|vietat[aoei]|vieta|blocca(?:no|t[aoei])?|stop a[il]?|non può più|banned)\b", re.I), True),
     ("Informativo o promozionale", -1, re.compile(
         r"\b(?:podcast|annual report|rapporto annuale|relazione annuale|review 20\d\d|edri-gram|newsletter|webinar|workshop|vademecum"
-        r"|consigli|suggerimenti|challenge|elett[oa]|audizione|faq|agenda)\b", re.I), True),
+        r"|consigli|suggerimenti|challenge|elett[oa]|audizione|faq|agenda"
+        r"|effector|reflections|sintesi riepilogativa|seminario|convegno|conference)\b", re.I), True),
 ]
 
 

@@ -17,6 +17,18 @@ from nlp.rilevanza import motivo_scarto
     ("Un caso qualunque", "", False, 2),
     ("Un caso qualunque", "", True, 3),
     ("EU must act now", "", False, 2),  # "act" verbo, non legge
+    ("The EU Must Act Now", "", False, 2),
+    ("Guide to the Digital Services Act", "", False, 2),  # legge già in vigore
+    ("The Digital Fairness Act", "", False, 3),
+    ("The SECURE Data Act", "", False, 3),
+    ("Commission designates X under the Digital Services Act", "", False, 3),
+    ("Il Garante avvia un'istruttoria su X", "", False, 3),
+    ("Disegno di legge C.1: Dati", ". Iniziativa: Dep. X. Stato: assegnato (no esame)", False, 1),
+    ("Disegno di legge C.1: Dati", ". Iniziativa: Dep. X. Stato: esame in comm.", False, 3),
+    ("Rilevato sfruttamento attivo in rete della CVE-1", "", False, 4),
+    ("Disponibile PoC per lo sfruttamento della CVE-1", "", False, 2),
+    ("Campagna di phishing a tema INPS", "", False, 3),
+    ("Tech Monopolies | EFFector 38.21", "", True, 2),
     ("The KIDS Act and facial recognition of refugees", "", True, 5),  # il massimo resta 5
     ("Smart toys", "NEWSLETTER N. 558 sorveglianza di massa", False, 2),  # parla di altre notizie
     ("Titolo", "x" * 500 + " spyware", False, 2),  # solo l'inizio del testo

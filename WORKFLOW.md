@@ -162,7 +162,7 @@ Urgency, discards and themes are rules, so every change can be measured. Three h
 |------|--------|----------|
 | `data/utils/temi_gold_worksheet.csv` | themes, 110 documents | tuning themes. "Diritti Digitali" is used here in its old narrow sense, so it is not evaluated |
 | `data/utils/etichette_2026-12.csv` | urgency and themes, 98 documents | tuning urgency, discards and themes |
-| `data/utils/etichette_2026-12_verifica.csv` | urgency and themes, 47 documents | **measuring** (done on 2026-12-28, results in [NLP_IMPROVEMENTS](NLP_IMPROVEMENTS.md#measurement-on-unseen-labels-2026-12-28)) |
+| `data/utils/etichette_2026-12_verifica.csv` | urgency and themes, 47 documents | measured on 2026-12-28 ([results](NLP_IMPROVEMENTS.md#measurement-on-unseen-labels-2026-12-28)), then used for tuning urgency: **no longer an unbiased measure** |
 
 The third set is a random sample by group (shown/hidden, urgency, publisher), with the radar's answers frozen before labeling (`radar_*` columns) and the sampling weights (`peso`). Repeat the same method with new documents whenever the rules change a lot.
 
