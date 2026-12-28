@@ -35,14 +35,19 @@ CARTELLA_PROCESSED = os.path.join(CARTELLA_ROOT, 'data', 'processed')
 CARTELLA_RAW = os.path.join(CARTELLA_ROOT, 'data', 'raw')
 PERCORSO_FEEDBACK = os.path.join(CARTELLA_PROCESSED, 'training_data_feedback.csv')
 PERCORSO_ETICHETTE = os.path.join(CARTELLA_ROOT, 'data', 'utils', 'etichette_2026-12.csv')
+# Secondo foglio: contiene anche il giudizio del radar al momento della misura.
+PERCORSO_VERIFICA = os.path.join(CARTELLA_ROOT, 'data', 'utils', 'etichette_2026-12_verifica.csv')
 PERCORSO_POSIZIONI_ONG = os.path.join(CARTELLA_PROCESSED, 'ong_posizioni_permanenti.csv')
 
 
 def _leggi_etichette() -> pd.DataFrame:
     """Notizie valutate a mano (url -> urgenza, temi): prevalgono sulle regole."""
-    if not os.path.exists(PERCORSO_ETICHETTE):
-        return pd.DataFrame(columns=['url', 'urgenza', 'temi'])
-    return pd.read_csv(PERCORSO_ETICHETTE, dtype=str, keep_default_na=False)
+    parti = [pd.DataFrame(columns=['url', 'urgenza', 'temi', 'con_trasversali'])]
+    for percorso, con_trasversali in ((PERCORSO_ETICHETTE, False), (PERCORSO_VERIFICA, True)):
+        if os.path.exists(percorso):
+            df = pd.read_csv(percorso, dtype=str, keep_default_na=False, usecols=['url', 'urgenza', 'temi'])
+            parti.append(df.assign(con_trasversali=con_trasversali))
+    return pd.concat(parti, ignore_index=True)
 
 
 def _leggi_processed(nome_file: str, scarti: bool = False) -> pd.DataFrame:
@@ -57,7 +62,8 @@ def _leggi_processed(nome_file: str, scarti: bool = False) -> pd.DataFrame:
     df['motivo_scarto'] = df['motivo_scarto'].astype(object)
     et = _leggi_etichette()
     a_mano = (et['urgenza'] == '1') & (et['temi'] == 'NESSUNO')
-    df.loc[df['url'].isin(et.loc[~a_mano, 'url']), 'motivo_scarto'] = None
+    # Un voto da 2 in su rimette in vista un documento nascosto; un 1 no.
+    df.loc[df['url'].isin(et.loc[et['urgenza'] > '1', 'url']), 'motivo_scarto'] = None
     df.loc[df['url'].isin(et.loc[a_mano, 'url']), 'motivo_scarto'] = 'Scartato a mano'
     return df[df['motivo_scarto'].notna() == scarti].reset_index(drop=True)
 
@@ -233,8 +239,8 @@ def _riga_unificata(row, fonte: str, tipo: str, categoria: str, canale: str, sot
 
 
 def _completa_temi(a_mano: str, rilevati: str) -> str:
-    """Temi scelti a mano, più il tema ampio e i trasversali trovati dal radar:
-    le etichette del 2026-12 non li prevedevano."""
+    """Temi scelti a mano, più il tema ampio e i trasversali trovati dal radar,
+    se chi ha etichettato non poteva ancora sceglierli."""
     if a_mano in ('', 'NESSUNO'):
         return ''
     extra = [TEMA_GENERALE] + [t for t in rilevati.split('|') if t in TEMI_TRASVERSALI]
@@ -259,8 +265,8 @@ def _applica_correzioni(df: pd.DataFrame) -> pd.DataFrame:
         urls = df.loc[valutati, 'url']
         df.loc[valutati, 'livello_allarme'] = pd.to_numeric(urls.map(et['urgenza'])).to_numpy()
         df.loc[valutati, 'allarme_motivo'] = 'Valutato a mano'
-        df.loc[valutati, 'temi'] = [_completa_temi(m, str(r)) for m, r in
-                                    zip(urls.map(et['temi']), df.loc[valutati, 'temi'])]
+        df.loc[valutati, 'temi'] = [_completa_temi(m, '' if t else str(r)) for m, r, t in
+                                    zip(urls.map(et['temi']), df.loc[valutati, 'temi'], urls.map(et['con_trasversali']))]
 
     aree = fb[fb['categoria_corretta'].isin(['Italia', 'Europa', 'USA / Internazionale', 'Asia'])]
     nuove = titoli.map(dict(zip(aree['titolo'].astype(str).str.strip(), aree['categoria_corretta'])))

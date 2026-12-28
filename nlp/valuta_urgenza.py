@@ -1,9 +1,10 @@
 """
 Confronta urgenza e scarto automatici con le notizie valutate a mano
 (data/utils/etichette_2026-12.csv). Da rilanciare dopo ogni modifica alle regole:
-    python nlp/valuta_urgenza.py
+    python nlp/valuta_urgenza.py [file di etichette]
 I pesi sono stati scelti guardando queste stesse etichette, quindi il risultato
-è ottimistico: per una misura vera servono etichette nuove.
+è ottimistico: sulle 47 di etichette_2026-12_verifica.csv, mai usate prima, la
+precisione era 0,35 e non 0,62 (NLP_IMPROVEMENTS.md).
 """
 import glob
 import os
@@ -21,7 +22,7 @@ ETICHETTE = os.path.join(_ROOT, 'data', 'utils', 'etichette_2026-12.csv')
 
 
 def main() -> None:
-    et = pd.read_csv(ETICHETTE, keep_default_na=False)
+    et = pd.read_csv(sys.argv[1] if len(sys.argv) > 1 else ETICHETTE, keep_default_na=False)
     file = glob.glob(os.path.join(_ROOT, 'data', 'processed', '*_analyzed.csv'))
     doc = pd.concat([pd.read_csv(p, keep_default_na=False) for p in file])
     if 'motivo_scarto' not in doc.columns:

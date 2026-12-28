@@ -8,7 +8,7 @@ Priorities of the whole project first, then the technical roadmap of the NLP pip
 
 | # | Goal | State |
 |---|------|-------|
-| 1 | Reliable urgency score | Rules in use. To be measured on the second label sheet (50 items, see [WORKFLOW](WORKFLOW.md#step-6--changing-and-measuring-the-rules)) |
+| 1 | Reliable urgency score | Rules in use, **not reliable yet**: on unseen labels only about 1 in 3 items marked as relevant really is, see [below](#measurement-on-unseen-labels-2026-12-28) |
 | 2 | Reliable themes | More precise since 2026-12-28, still weak on "Privacy e Dati" and "Piattaforme e Contenuti". *Lavoro* and *Decisioni Istituzionali* need targeted labels |
 | 3 | Linked NGO | To be redesigned after the themes, see below |
 | 4 | Early signals ("Jolly") | Planned: a few key accounts, kept apart from verified sources, see [FONTI_AGGIUNTIVE](FONTI_AGGIUNTIVE.md#early-signals-jolly) |
@@ -24,10 +24,27 @@ To be decided after that test: whether to keep the positioning map (largely base
 |-----------|-------------|
 | NER | General-purpose Italian model (`it_core_news_md`) underperforms on legal and regulatory terminology; regulatory body names and jurisdiction-specific acronyms are frequently misclassified |
 | Geographic classification | Rule-based matching; does not handle implicit geographic references or multilingual abbreviations |
-| Urgency 1–5 | Point-based rules tuned on 98 items labeled by one person: they miss news phrased without the listed words, and accuracy on new items is still unmeasured |
+| Urgency 1–5 | Point-based rules tuned on 98 items labeled by one person: they miss news phrased without the listed words, and work clearly worse on unseen items than on the ones used for tuning |
 | Themes | Specific themes on hand-made labels (2026-12-28): precision 0.31 / recall 0.54 on the 91 general items, 0.80 / 0.71 on the older gold set, which was picked on borderline cases. "Privacy e Dati" and "Piattaforme e Contenuti" remain the weakest |
 | Translation | Translate-then-process approach for non-Italian sources introduces information loss |
 | Topic structure | TF-IDF keywords reflect term frequency but do not capture stable thematic clusters across the corpus. Mitigated on three fronts: (a) documents are tagged against a curated theme lexicon (`data/utils/temi.csv`) with a **hybrid** matcher — exact lexical + semantic embedding (`nlp/theme_matching.py`) — persisted as `temi_rilevati`/`temi_dettaglio`; (b) an unsupervised **BERTopic discovery layer** (`nlp/topic_discovery.py`) surfaces emergent clusters *not* in the lexicon; (c) the lexicon is a **two-level registry** (10 stable macro-themes + dynamic sub-themes) so a discovered topic can be promoted to a tracked sub-theme after human review. TF-IDF itself now excludes HTML/web junk tokens. Remaining limits: new sub-themes are uncalibrated until the gold set covers them, and BERTopic topic IDs are not stable across runs (a promoted sub-theme records its source topic's keywords, not just the ID) |
+
+---
+
+## Measurement on Unseen Labels (2026-12-28)
+
+47 of the 50 items of the second sheet, labeled by hand and never used to choose the rules (`data/utils/etichette_2026-12_verifica.csv`, with the radar's answers frozen beforehand). Estimates weighted by sampling group; 95% bootstrap intervals are wide because the sample is small.
+
+| Measure | On tuning labels | On unseen labels |
+|---------|------------------|------------------|
+| Urgency ≥ 3, precision | 0.62 | 0.35 (0.13–0.58) |
+| Urgency ≥ 3, recall | 0.81 | 0.62 (0.32–1.00) |
+| Urgency within 1 point (shown items) | 83% | 80%; always answering "2" would give 92% |
+| Shown items that should be hidden | — | 18% (7–32%) |
+| Hidden items rated ≥ 3 | 2 of 28 | 0 of 11 |
+| Specific and cross-cutting themes, precision / recall (not weighted) | — | 0.42 / 0.63 |
+
+Main causes: bills just tabled score 3 but were all rated 1 (4 of 4); an NGO as publisher is enough to reach 3, yet only 2 of 7 such items were relevant; 3 of the 10 relevant items carry no signal at all (active exploits, phishing, liability for AI). Once used to change the rules, these labels stop being an unbiased measure.
 
 ---
 

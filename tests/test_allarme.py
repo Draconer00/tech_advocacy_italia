@@ -85,3 +85,14 @@ def test_etichette_a_mano_completate():
     rilevati = "Cybersicurezza|Diritti Digitali|Lavoro"
     assert dati._completa_temi("Privacy e Dati", rilevati) == "Privacy e Dati|Diritti Digitali|Lavoro"
     assert dati._completa_temi("NESSUNO", rilevati) == ""
+
+
+def test_un_voto_1_non_rimette_in_vista(tmp_path, monkeypatch):
+    pd.DataFrame({"url": ["a", "b", "c"], "motivo_scarto": ["Atto formale", "Atto formale", ""]}).to_csv(
+        tmp_path / "x.csv", index=False)
+    pd.DataFrame({"url": ["a", "b", "c"], "urgenza": [1, 2, 1], "temi": ["Lavoro", "Lavoro", "NESSUNO"]}).to_csv(
+        tmp_path / "et.csv", index=False)
+    monkeypatch.setattr(dati, "CARTELLA_PROCESSED", str(tmp_path))
+    monkeypatch.setattr(dati, "PERCORSO_ETICHETTE", str(tmp_path / "et.csv"))
+    monkeypatch.setattr(dati, "PERCORSO_VERIFICA", str(tmp_path / "manca.csv"))
+    assert dati._leggi_processed("x")["url"].tolist() == ["b"]

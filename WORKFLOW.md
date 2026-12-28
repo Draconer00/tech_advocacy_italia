@@ -162,9 +162,9 @@ Urgency, discards and themes are rules, so every change can be measured. Three h
 |------|--------|----------|
 | `data/utils/temi_gold_worksheet.csv` | themes, 110 documents | tuning themes. "Diritti Digitali" is used here in its old narrow sense, so it is not evaluated |
 | `data/utils/etichette_2026-12.csv` | urgency and themes, 98 documents | tuning urgency, discards and themes |
-| `export/etichette_radar_2.xlsx` (local, git-ignored) | urgency and themes, 50 documents, to be filled in | **measuring only**: never tune on it before the first measurement |
+| `data/utils/etichette_2026-12_verifica.csv` | urgency and themes, 47 documents | **measuring** (done on 2026-12-28, results in [NLP_IMPROVEMENTS](NLP_IMPROVEMENTS.md#measurement-on-unseen-labels-2026-12-28)) |
 
-The 50 documents of the second sheet are a random sample by group (shown/hidden, urgency, publisher). The radar's own answers were frozen in `export/foglio2_previsioni_radar.csv` together with the sampling weights.
+The third set is a random sample by group (shown/hidden, urgency, publisher), with the radar's answers frozen before labeling (`radar_*` columns) and the sampling weights (`peso`). Repeat the same method with new documents whenever the rules change a lot.
 
 **When changing a rule**
 
@@ -174,6 +174,7 @@ The 50 documents of the second sheet are a random sample by group (shown/hidden,
    ```bash
    python nlp/text_analysis.py
    python nlp/valuta_urgenza.py
+   python nlp/valuta_urgenza.py data/utils/etichette_2026-12_verifica.csv
    python nlp/valuta_temi.py --gold data/utils/temi_gold_worksheet.csv
    python -m pytest tests
    ```
