@@ -15,7 +15,7 @@ Solo la colonna **`temi`**. Non modificare le altre colonne, in particolare
 |---|---|
 | `Privacy e Dati` | un tema |
 | `Privacy e Dati\|Intelligenza Artificiale` | più temi, separati da `\|` |
-| `NESSUNO` | letto: il documento non tratta nessuno degli 8 temi |
+| `NESSUNO` | letto: il documento non tratta nessuno dei temi |
 | *(vuoto)* | non ancora etichettato: il documento viene escluso dalla valutazione |
 
 `NESSUNO` è importante: i documenti senza tema sono quelli che misurano i falsi
@@ -49,10 +49,16 @@ indica l'ambito; i termini tra parentesi vengono da `temi.csv`.
 | `Diritti Digitali` | **tema ampio** (dal 2026-12-28): tutto ciò che è pertinente per il radar. La pipeline lo aggiunge da sola a ogni documento pertinente; a mano va indicato solo quando nessun tema specifico è adatto |
 | `Minori` | tutela dei minori online, verifica dell'età |
 | `Chat e Messaggistica` | app di messaggistica, crittografia end-to-end, Chat Control |
+| `Lavoro` | (dal 2026-12-28) effetti del digitale sul lavoro: controllo dei dipendenti, algoritmi, rider, occupazione |
+| `Decisioni Istituzionali` | (dal 2026-12-28) sanzioni, sentenze, divieti, leggi e regolamenti, approvati o proposti; non le consultazioni |
 
-Il gold set si etichetta **solo con questi 8 macro-temi**, anche quando nel
+Il gold set si etichetta **solo con questi macro-temi**, anche quando nel
 registro esistono sotto-temi: la previsione di un sotto-tema viene contata come
 previsione del suo macro-tema padre.
+
+`Lavoro` e `Decisioni Istituzionali` sono trasversali: si aggiungono al tema della
+notizia, non lo sostituiscono. Le etichette di questo gold set sono precedenti e non
+li usano: `valuta_temi.py` li esclude finché nessuna etichetta li contiene.
 
 Sovrapposizioni frequenti:
 - un provvedimento del Garante su un sistema di IA va sia in `Privacy e Dati` sia

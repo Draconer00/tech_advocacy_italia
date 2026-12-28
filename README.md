@@ -106,7 +106,7 @@ The theme registry (`data/utils/temi.csv`) has **two levels**, so the lexicon ca
 
 | Level | What it is | How it changes |
 |-------|------------|----------------|
-| **Macro-themes** (8) | Privacy e Dati, Intelligenza Artificiale, Sorveglianza, Cybersicurezza, Piattaforme e Contenuti, Diritti Digitali, Minori, Chat e Messaggistica | Stable. *Diritti Digitali* is the umbrella theme: it goes to every document with a specific theme or that mentions a term of the lexicon anywhere (`metodo: tema_ampio`). They are the reference for long-term trends and the codebook of the theme gold set; changed only by editing the CSV, as an explicit decision |
+| **Macro-themes** (10) | Privacy e Dati, Intelligenza Artificiale, Sorveglianza, Cybersicurezza, Piattaforme e Contenuti, Diritti Digitali, Minori, Chat e Messaggistica, Lavoro, Decisioni Istituzionali | Stable. *Diritti Digitali* is the umbrella theme: it goes to every document with a specific theme or that mentions a term of the lexicon anywhere (`metodo: tema_ampio`). *Lavoro* and *Decisioni Istituzionali* (sanctions, rulings, bans, laws passed or proposed) are cross-cutting: exact terms only, added to documents that are already pertinent, never enough on their own to show one. They are the reference for long-term trends and the codebook of the theme gold set; changed only by editing the CSV, as an explicit decision |
 | **Sub-themes** | Specific issues inside a macro-theme (e.g. *Chat Control* inside *Chat e Messaggistica*) | Added, edited and retired over time from the dashboard |
 
 Each registry row records its own history:

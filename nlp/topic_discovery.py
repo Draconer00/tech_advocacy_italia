@@ -37,7 +37,7 @@ except Exception:
 
 from utils.logger_config import setup_logger
 from nlp.deduplication import get_embedding_model
-from nlp.theme_matching import TEMA_GENERALE, carica_gerarchia, macro_temi
+from nlp.theme_matching import TEMA_GENERALE, TEMI_TRASVERSALI, carica_gerarchia, macro_temi
 
 logger = setup_logger(__name__)
 
@@ -216,7 +216,8 @@ def main():
 
     copertura = confronta_con_temi(topics, docs_df['temi'].tolist(),
                                    carica_gerarchia(),
-                                   [m for m in macro_temi() if m != TEMA_GENERALE])  # coprirebbe ogni topic
+                                   # non dicono di che cosa parla un topic
+                                   [m for m in macro_temi() if m not in {TEMA_GENERALE, *TEMI_TRASVERSALI}])
     report = costruisci_report(model, topics, docs_df['titolo'].tolist(),
                                docs_df['fonte'].tolist(), copertura)
     trend = costruisci_trend(topics, docs_df['data'].tolist())

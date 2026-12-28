@@ -27,7 +27,7 @@ from scrapers.scraper_ong import PROFILI_ONG  # noqa: E402
 from utils.feedback_schema import load_feedback  # noqa: E402
 from utils.ong_manual_entries import carica_documenti_manuali  # noqa: E402
 from nlp.allarme import SOGLIA_IMPORTANTE  # noqa: E402
-from nlp.theme_matching import TEMA_GENERALE, carica_temi as carica_temi_registro, carica_registro_temi  # noqa: E402
+from nlp.theme_matching import TEMA_GENERALE, TEMI_TRASVERSALI, carica_temi as carica_temi_registro, carica_registro_temi  # noqa: E402
 
 log = logging.getLogger(__name__)
 
@@ -232,11 +232,13 @@ def _riga_unificata(row, fonte: str, tipo: str, categoria: str, canale: str, sot
     }
 
 
-def _con_tema_ampio(temi: str) -> str:
-    """Temi scelti a mano, più il tema ampio che spetta a ogni notizia pertinente."""
-    if temi in ('', 'NESSUNO'):
+def _completa_temi(a_mano: str, rilevati: str) -> str:
+    """Temi scelti a mano, più il tema ampio e i trasversali trovati dal radar:
+    le etichette del 2026-12 non li prevedevano."""
+    if a_mano in ('', 'NESSUNO'):
         return ''
-    return temi if TEMA_GENERALE in temi.split('|') else f'{temi}|{TEMA_GENERALE}'
+    extra = [TEMA_GENERALE] + [t for t in rilevati.split('|') if t in TEMI_TRASVERSALI]
+    return '|'.join(dict.fromkeys(a_mano.split('|') + extra))
 
 
 def _applica_correzioni(df: pd.DataFrame) -> pd.DataFrame:
@@ -257,7 +259,8 @@ def _applica_correzioni(df: pd.DataFrame) -> pd.DataFrame:
         urls = df.loc[valutati, 'url']
         df.loc[valutati, 'livello_allarme'] = pd.to_numeric(urls.map(et['urgenza'])).to_numpy()
         df.loc[valutati, 'allarme_motivo'] = 'Valutato a mano'
-        df.loc[valutati, 'temi'] = urls.map(et['temi']).map(_con_tema_ampio).to_numpy()
+        df.loc[valutati, 'temi'] = [_completa_temi(m, str(r)) for m, r in
+                                    zip(urls.map(et['temi']), df.loc[valutati, 'temi'])]
 
     aree = fb[fb['categoria_corretta'].isin(['Italia', 'Europa', 'USA / Internazionale', 'Asia'])]
     nuove = titoli.map(dict(zip(aree['titolo'].astype(str).str.strip(), aree['categoria_corretta'])))

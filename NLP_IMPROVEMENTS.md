@@ -40,7 +40,7 @@ Extend the pipeline to extract subject-verb-object triples from document text, r
 
 *Implemented (2026-09-20 → 2026-09-30).* BERTopic (shared MiniLM embeddings → UMAP → HDBSCAN → c-TF-IDF) runs offline as a **discovery** layer; it does not replace the curated lexicon. Clusters are statistical and shift between runs, so they are never tracked directly. Instead:
 
-- **Two-level registry** (`data/utils/temi.csv`): 8 macro-themes stay fixed, so long-term trends remain comparable and the gold-set codebook stays stable; sub-themes (`padre` = a macro-theme) are added over time, each with `stato` (attivo/candidato/dismesso), `dal` (introduction date) and `origine` (manuale / `bertopic#N: keywords`).
+- **Two-level registry** (`data/utils/temi.csv`): 10 macro-themes (two added on 2026-12-28: *Lavoro*, *Decisioni Istituzionali*, not yet measured on labels) stay fixed, so long-term trends remain comparable and the gold-set codebook stays stable; sub-themes (`padre` = a macro-theme) are added over time, each with `stato` (attivo/candidato/dismesso), `dal` (introduction date) and `origine` (manuale / `bertopic#N: keywords`).
 - **Topic ↔ registry comparison**: for each discovered topic, `confronta_con_temi()` measures the share of its documents already tagged with each theme (from the persisted `temi_rilevati`). The result is easy to explain and needs no new similarity threshold: *covered* (a sub-theme ≥ 50%), *sub-theme candidate* (a macro-theme ≥ 50%, no sub-theme), *outside lexicon*.
 - **Human approval**: promotion happens from the dashboard (Topic Emergenti tab), with validation and backup; nothing is added automatically.
 - **Parent propagation**: a sub-theme match also tags its parent (`metodo: da_sottotema`), so macro-theme counts remain complete.

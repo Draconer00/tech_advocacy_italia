@@ -6,7 +6,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from nlp.deduplication import deduplica_dataframe
-from nlp.theme_matching import rileva_temi_batch, temi_lessicali
+from nlp.theme_matching import carica_temi, rileva_temi_batch, temi_lessicali
 from nlp.text_analysis import assegna_geografia, classifica_geografia, estrai_acronimi
 from scrapers.scraper_gpdp import estrai_data_pubblicazione
 
@@ -90,3 +90,21 @@ def test_temi_specifici_solo_da_titolo_e_inizio():
                               gerarchia={}, titoli=[t for t, _ in casi])
     assert [[m["tema"] for m in e] for e in esiti] == [
         [], ["Diritti Digitali"], [], ["Diritti Digitali"], ["Privacy", "Diritti Digitali"]]
+
+
+def test_temi_trasversali_non_rendono_pertinente():
+    temi = {"Privacy e Dati": ["gdpr"], "Diritti Digitali": ["censura"],
+            "Decisioni Istituzionali": ["fined"], "Lavoro": ["lavorator"]}
+    esiti = rileva_temi_batch(["Company fined for GDPR breach", "Company fined for pollution",
+                               "Undefined GDPR rules", "Lavoratori in piazza. " + "x " * 300 + "censura"],
+                              temi, _ModelloFinto(), gerarchia={})
+    assert [[m["tema"] for m in e] for e in esiti] == [
+        ["Privacy e Dati", "Diritti Digitali", "Decisioni Istituzionali"], [],
+        ["Privacy e Dati", "Diritti Digitali"], ["Diritti Digitali", "Lavoro"]]
+
+
+def test_proposte_di_legge_tra_le_decisioni():
+    temi = {"Decisioni Istituzionali": carica_temi()["Decisioni Istituzionali"]}
+    for testo in ("Disegno di legge C.3130", "Il Parlamento adotta la proposta di direttiva", "The CNIL fined Criteo"):
+        assert temi_lessicali(testo, temi), testo
+    assert temi_lessicali("Undefined rules, a billion users", temi) == {}

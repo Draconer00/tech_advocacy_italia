@@ -126,7 +126,7 @@ Runs unsupervised topic discovery (BERTopic: shared MiniLM embeddings → UMAP �
 
 ## Step 5 — Curating Sub-themes (human review)
 
-The theme registry `data/utils/temi.csv` has 8 fixed macro-themes and sub-themes you add over time (concept and methodology: [README → Themes and Sub-themes](README.md#themes-and-sub-themes)).
+The theme registry `data/utils/temi.csv` has 10 fixed macro-themes and sub-themes you add over time (concept and methodology: [README → Themes and Sub-themes](README.md#themes-and-sub-themes)).
 
 **From the dashboard** (tab 🔬 Topic Emergenti → *Sotto-temi*):
 

@@ -79,3 +79,9 @@ def test_le_correzioni_prevalgono(monkeypatch, tmp_path):
     assert out["allarme_motivo"].tolist() == ["Corretto a mano", "x", "Valutato a mano"]
     assert out["ambito_geografico"].tolist() == ["Italia", "Europa", "Italia"]
     assert out["temi"].tolist() == ["", "", "Minori|Diritti Digitali"]
+
+
+def test_etichette_a_mano_completate():
+    rilevati = "Cybersicurezza|Diritti Digitali|Lavoro"
+    assert dati._completa_temi("Privacy e Dati", rilevati) == "Privacy e Dati|Diritti Digitali|Lavoro"
+    assert dati._completa_temi("NESSUNO", rilevati) == ""

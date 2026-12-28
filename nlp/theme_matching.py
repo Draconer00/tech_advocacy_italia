@@ -22,6 +22,9 @@ citata più avanti non dice di che cosa parla il documento.
 
 'Diritti Digitali' è il tema ampio (TEMA_GENERALE): va a ogni documento che ha un
 tema specifico e a quelli che citano un termine del lessico in qualunque punto.
+
+I TEMI_TRASVERSALI ('Lavoro', 'Decisioni Istituzionali') descrivono un aspetto della
+notizia: si aggiungono agli altri temi, ma da soli non la rendono pertinente.
 """
 import os
 import re
@@ -54,6 +57,9 @@ SOGLIA_SEMANTICA = 0.50
 
 # Tema ampio, per scelta del 2026-12-28: comprende tutto ciò che è pertinente.
 TEMA_GENERALE = 'Diritti Digitali'
+
+# Da soli farebbero entrare ogni atto o notizia di lavoro, anche senza nulla di digitale.
+TEMI_TRASVERSALI = {'Lavoro', 'Decisioni Istituzionali'}
 
 # Oltre questo punto le citazioni sono spesso di passaggio. Misurato il 2026-12-28
 # su due serie di etichette: tra 200 e 500 caratteri il risultato cambia poco.
@@ -94,7 +100,7 @@ _LUNGHEZZA_MIN_TERMINE = 3  # match per sottostringa: "ai" catturerebbe "mai", "
 def carica_registro_temi(percorso: str = _PERCORSO_TEMI) -> pd.DataFrame:
     """Registro completo (tutti gli stati), con colonne normalizzate.
     Un temi.csv di vecchio formato (solo tema/termini/soglia) viene letto come
-    8 macro-temi attivi."""
+    macro-temi attivi."""
     if not os.path.exists(percorso):
         righe = [{'tema': t, 'termini': '|'.join(v)} for t, v in _TEMI_FALLBACK.items()]
         df = pd.DataFrame(righe)
@@ -122,7 +128,8 @@ def _termini(cella: str) -> list[str]:
 def _contiene(termine: str, testo: str, testo_minuscolo: str) -> bool:
     if termine.isupper():
         return re.search(rf"\b{re.escape(termine)}\b", testo) is not None
-    return termine in testo_minuscolo
+    # A inizio parola: "fined" non deve scattare dentro "undefined".
+    return re.search(rf"\b{re.escape(termine)}", testo_minuscolo) is not None
 
 
 def carica_temi(percorso: str = _PERCORSO_TEMI) -> dict[str, list[str]]:
@@ -299,6 +306,7 @@ def rileva_temi_batch(testi: list[str], temi: dict[str, list[str]], model,
     così i trend dei macro-temi restano completi e confrontabili nel tempo."""
     if not testi:
         return []
+    lessico_pertinenza = {t: v for t, v in temi.items() if t not in TEMI_TRASVERSALI}
     principali = [testo_principale(t, x) for t, x in zip(titoli if titoli is not None else [''] * len(testi), testi)]
     etichette, sim = matrice_similarita(principali, temi, model)
     soglia_di = _soglie_per_tema(soglie, temi)
@@ -328,13 +336,16 @@ def rileva_temi_batch(testi: list[str], temi: dict[str, list[str]], model,
             if padre and padre in temi and padre not in per_tema:
                 per_tema[padre] = {'tema': padre, 'metodo': 'da_sottotema',
                                    'score': m['score'], 'seme': sotto}
+        trasversali = [per_tema.pop(t) for t in list(per_tema)
+                       if t in TEMI_TRASVERSALI or padre_di.get(t) in TEMI_TRASVERSALI]
         # 4) tema ampio: per ogni documento con un tema specifico o con una citazione più avanti
         if TEMA_GENERALE in temi and TEMA_GENERALE not in per_tema:
-            citati = per_tema or temi_lessicali(_RE_TESTO_FISSO.sub(' ', str(testo or '')), temi)
+            citati = per_tema or temi_lessicali(_RE_TESTO_FISSO.sub(' ', str(testo or '')), lessico_pertinenza)
             if citati:
                 per_tema[TEMA_GENERALE] = {'tema': TEMA_GENERALE, 'metodo': 'tema_ampio',
                                            'score': 1.0, 'seme': next(iter(citati))}
-        risultati.append(list(per_tema.values()))
+        # 5) temi trasversali: solo se il documento è già pertinente
+        risultati.append(list(per_tema.values()) + (trasversali if per_tema else []))
     return risultati
 
 

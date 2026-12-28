@@ -42,7 +42,7 @@ try:
 except Exception:
     pass
 
-from nlp.theme_matching import (TEMA_GENERALE, carica_temi, carica_soglie, carica_gerarchia, macro_temi,
+from nlp.theme_matching import (TEMA_GENERALE, TEMI_TRASVERSALI, carica_temi, carica_soglie, carica_gerarchia, macro_temi,
                                 temi_lessicali, testo_principale, matrice_similarita,
                                 SOGLIA_SEMANTICA as SOGLIA_DEFAULT)
 from nlp.deduplication import get_embedding_model
@@ -258,7 +258,9 @@ def valuta_gold(docs_df, temi, etichette, sim, percorso_gold, soglie, soglie_map
     # etichette): un sotto-tema mai etichettato non è un falso positivo.
     padre_di = carica_gerarchia()
     # Il tema ampio si assegna per definizione, e questo gold lo usa in senso stretto: escluso.
-    universo = (set(macro_temi()) | {t for v in atteso.values() for t in v}) - {TEMA_GENERALE}
+    # Esclusi anche i trasversali, nati dopo queste etichette, se nessuna li usa.
+    usati = {t for v in atteso.values() for t in v}
+    universo = ((set(macro_temi()) - TEMI_TRASVERSALI) | usati) - {TEMA_GENERALE}
     veri = [atteso[docs_df['id'].iloc[i]] & universo for i in idx_gold]
 
     def predici(soglia_di: dict[str, float]) -> list[set[str]]:
