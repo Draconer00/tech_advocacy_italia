@@ -10,11 +10,7 @@ import os
 import subprocess
 import sys
 import time
-from dotenv import load_dotenv
 
-# Carica le variabili d'ambiente da un eventuale file .env locale (es.
-# GNEWS_API_KEY) prima di lanciare gli scraper come sottoprocessi.
-load_dotenv()
 
 def run_command(command):
     print(f"Executing: {' '.join(command)}")
@@ -47,7 +43,6 @@ def main():
     scrapers = [
         "scrapers/scraper_gpdp.py",
         "scrapers/scraper_ong.py",
-        "scrapers/scraper_gnews.py",
         "scrapers/scraper_rss_eu.py",
         "scrapers/scraper_agcom.py",
         "scrapers/scraper_tech_news.py",
@@ -55,6 +50,7 @@ def main():
         "scrapers/scraper_gazzetta_ufficiale.py",
         "scrapers/scraper_curia.py",
         "scrapers/scraper_feeds.py",
+        "scrapers/scraper_dati_aperti.py",
     ]
     
     for scraper in scrapers:

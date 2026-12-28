@@ -337,7 +337,6 @@ with tab_relazioni:
 | ✅ | `provvedimenti_analyzed` | `id_univoco` | Tutti i provvedimenti del Garante Privacy analizzati con NLP |
 | ✅ | `gpdp_sample.csv` | `url` | Dati grezzi scaricati dallo scraper GPDP |
 | ✅ | `ong_sample.csv` | `url` | Tutti i comunicati dalle organizzazioni |
-| ✅ | `gnews_sample.csv` | `url` | Articoli di stampa |
 | ✅ | `rss_eu_sample.csv` | `url` | Feed RSS dalle istituzioni europee |
 
 ---

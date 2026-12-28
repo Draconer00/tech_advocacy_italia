@@ -46,7 +46,7 @@ indica l'ambito; i termini tra parentesi vengono da `temi.csv`.
 | `Sorveglianza` | videosorveglianza, riconoscimento facciale, biometria, tracciamento, spyware/captatori |
 | `Cybersicurezza` | attacchi informatici, ransomware, vulnerabilità, malware, sicurezza di sistemi e reti |
 | `Piattaforme e Contenuti` | DSA/DMA, moderazione dei contenuti, disinformazione, regole per i social network |
-| `Diritti Digitali` | libertà di espressione online, censura, net neutrality, accesso a internet, sorveglianza di massa come questione di diritti |
+| `Diritti Digitali` | **tema ampio** (dal 2026-12-28): tutto ciò che è pertinente per il radar. La pipeline lo aggiunge da sola a ogni documento pertinente; a mano va indicato solo quando nessun tema specifico è adatto |
 | `Minori` | tutela dei minori online, verifica dell'età |
 | `Chat e Messaggistica` | app di messaggistica, crittografia end-to-end, Chat Control |
 
@@ -57,8 +57,8 @@ previsione del suo macro-tema padre.
 Sovrapposizioni frequenti:
 - un provvedimento del Garante su un sistema di IA va sia in `Privacy e Dati` sia
   in `Intelligenza Artificiale`, se entrambi gli aspetti sono centrali;
-- Chat Control va in `Chat e Messaggistica`, e anche in `Sorveglianza` o `Diritti
-  Digitali` se il documento lo tratta come questione di sorveglianza o di diritti.
+- Chat Control va in `Chat e Messaggistica`, e anche in `Sorveglianza` se il
+  documento lo tratta come questione di sorveglianza.
 
 ## Strumento consigliato
 
@@ -78,6 +78,10 @@ L'output riporta precision/recall/F1 per ogni soglia e segnala eventuali nomi di
 tema scritti male. Si può valutare anche un foglio etichettato solo in parte: le
 righe vuote vengono escluse. Poi fai il commit del foglio compilato: è ground
 truth curata e va versionata, come `training_data_feedback.csv`.
+
+**Nota sul tema ampio:** i documenti di `temi_gold_worksheet.csv` sono stati
+etichettati quando `Diritti Digitali` aveva un senso stretto (libertà di
+espressione, censura, accesso a internet). Per questo la valutazione lo esclude.
 
 **Limite noto:** il campione è concentrato sui casi-limite. Serve a *scegliere
 le soglie*, non a stimare la precisione sul corpus nel suo insieme.

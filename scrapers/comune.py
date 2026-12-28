@@ -83,6 +83,22 @@ def _scarica_feed(nome: str, url: str) -> list:
     return []
 
 
+def scarica_json(nome: str, url: str, parametri: dict, snapshot: bool = True) -> dict | None:
+    """Risposta JSON di un archivio pubblico, o None se non è leggibile (segnalato nei log)."""
+    risposta = None
+    try:
+        with requests.Session() as sessione:
+            sessione.mount("https://", HTTPAdapter(max_retries=_RETRY))
+            risposta = sessione.get(url, params=parametri, headers=_HEADERS, timeout=60)
+            risposta.raise_for_status()
+            return risposta.json()
+    except Exception as e:
+        logger.error("%s: dati non scaricati: %s", nome, e)
+    if risposta is not None and snapshot:
+        salva_snapshot(nome, risposta.content)
+    return None
+
+
 def scarica_feed(fonti: dict[str, str]) -> dict[str, list]:
     """{nome: url} -> {nome: voci}, in parallelo e nell'ordine dato."""
     with ThreadPoolExecutor(max_workers=8) as executor:

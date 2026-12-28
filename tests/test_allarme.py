@@ -1,4 +1,5 @@
 import sys
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -6,31 +7,75 @@ import pytest
 
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent.parent / "app")]
 import dati
-from nlp.allarme import valuta_allarme
+from nlp.allarme import importo_sanzione, valuta_urgenza
+from nlp.rilevanza import motivo_scarto
 
 
-@pytest.mark.parametrize("titolo, testo, temi, livello, motivo", [
-    ("Telemarketing: sanzione di 30mila euro", "", "Privacy e Dati", 3, "Sanzione: «sanzione»"),
-    ("Norwegian DPA fines Xandr", "", "Privacy e Dati", 3, "Sanzione: «fines»"),
-    ("Garante, le sue regole alla fine dell'anno", "", "Privacy e Dati", 1, ""),  # "sue", "fine" italiani
-    ("Social media ban exposes children", "", "Minori", 2, "Divieto in discussione: «ban»"),
-    ("Un caso", "Il Garante ha disposto una multa", "Privacy e Dati", 2, "Sanzione: «multa»"),
-    ("Smart toys", "NEWSLETTER N. 558 sanzione a un'altra società", "Minori", 1, ""),
-    ("Sanzione disciplinare a un calciatore", "", "", 1, ""),  # fuori tema
+@pytest.mark.parametrize("titolo, testo, ong, livello", [
+    ("The Irish DPC fines Google 403 000 000 EUR", "", False, 4),
+    ("Telemarketing: sanzione di 30mila euro", "", False, 1),
+    ("Un caso qualunque", "", False, 2),
+    ("Un caso qualunque", "", True, 3),
+    ("EU must act now", "", False, 2),  # "act" verbo, non legge
+    ("The KIDS Act and facial recognition of refugees", "", True, 5),  # il massimo resta 5
+    ("Smart toys", "NEWSLETTER N. 558 sorveglianza di massa", False, 2),  # parla di altre notizie
+    ("Titolo", "x" * 500 + " spyware", False, 2),  # solo l'inizio del testo
 ])
-def test_allarme(titolo, testo, temi, livello, motivo):
-    assert valuta_allarme(titolo, testo, temi) == (livello, motivo)
+def test_urgenza(titolo, testo, ong, livello):
+    assert valuta_urgenza(titolo, testo, ong)[0] == livello
 
 
-def test_le_correzioni_prevalgono(monkeypatch):
+def test_urgenza_spiega_il_punteggio_e_usa_la_scadenza():
+    oggi = date(2026, 12, 28)
+    assert valuta_urgenza("Consultazione", "", scadenza="2027-01-15", oggi=oggi) == (4, "Scade il 15/01/2027 (+2)")
+    assert valuta_urgenza("Consultazione", "", scadenza="2027-05-15", oggi=oggi)[0] == 3
+    assert valuta_urgenza("Consultazione", "", scadenza="2026-12-01", oggi=oggi)[0] == 2
+
+
+@pytest.mark.parametrize("testo, importo", [
+    ("fines Xandr € 8.5 Million", 8.5e6), ("fined €550 million", 550e6), ("multa EUR 1 404 000", 1404000),
+    ("Sanzione di 70.000 euro", 70000), ("multata per 1,7 milioni di euro", 1.7e6), ("sanzione di 8mila euro", 8000),
+    ("Sanzione al ministero", 0), ("Investe 10 milioni di euro", None),
+])
+def test_importo_sanzione(testo, importo):
+    assert importo_sanzione(testo) == importo
+
+
+@pytest.mark.parametrize("titolo, temi, testata, motivo", [
+    ("Buone Feste dal Garante Privacy", "Privacy e Dati", "", "Auguri o promozione"),
+    ("Determinazione Co.re.com. Piemonte n. 6/26", "Privacy e Dati", "", "Atto formale"),
+    ("Una notizia", "Privacy e Dati", "StartupItalia", "Fonte esclusa"),
+    ("Regolamento sulla pesca", "", "", "Fuori dai temi del radar"),
+    ("Sanzione a Meta", "Privacy e Dati", "", ""),
+])
+def test_motivo_scarto(titolo, temi, testata, motivo):
+    assert motivo_scarto(titolo, temi, testata) == motivo
+
+
+def test_scarti_nascosti_ma_consultabili(tmp_path, monkeypatch):
+    monkeypatch.setattr(dati, "CARTELLA_PROCESSED", str(tmp_path))
+    monkeypatch.setattr(dati, "PERCORSO_ETICHETTE", str(tmp_path / "etichette.csv"))
+    pd.DataFrame({"url": ["a", "b", "c", "d"], "titolo": list("ABCD"), "data_pubblicazione": "2026-12-01",
+                  "motivo_scarto": ["", "Atto formale", "", "Atto formale"]}).to_csv(tmp_path / "agcom_analyzed.csv")
+    pd.DataFrame({"url": ["c", "d"], "urgenza": [1, 3], "temi": ["NESSUNO", "Minori"]}).to_csv(tmp_path / "etichette.csv")
+    assert dati.carica_dati_agcom()["url"].tolist() == ["a", "d"]  # il giudizio a mano prevale
+    assert dict(zip(dati.carica_scarti()["url"], dati.carica_scarti()["motivo_scarto"])) == {
+        "b": "Atto formale", "c": "Scartato a mano"}
+
+
+def test_le_correzioni_prevalgono(monkeypatch, tmp_path):
     fb = pd.DataFrame({
         "titolo": ["A", "A", "B", "C"], "errore_segnalato": [True, True, True, False],
         "livello_allarme": [1, 1, 2, 1], "livello_allarme_corretto": [2, 5, 2, 3],
         "categoria_corretta": ["Non modificato", "Non modificato", "Europa", "Asia"]})
+    et = tmp_path / "etichette.csv"
+    pd.DataFrame({"url": ["c"], "urgenza": [4], "temi": ["Minori"]}).to_csv(et)
     monkeypatch.setattr(dati, "load_feedback", lambda p: fb)
-    df = pd.DataFrame({"titolo": ["A", "B", "C"], "livello_allarme": [1, 2, 1],
-                       "allarme_motivo": ["", "x", ""], "ambito_geografico": ["Italia"] * 3})
+    monkeypatch.setattr(dati, "PERCORSO_ETICHETTE", str(et))
+    df = pd.DataFrame({"titolo": ["A", "B", "C"], "url": ["a", "b", "c"], "livello_allarme": [1, 2, 1],
+                       "temi": "", "allarme_motivo": ["", "x", ""], "ambito_geografico": ["Italia"] * 3})
     out = dati._applica_correzioni(df)
-    assert out["livello_allarme"].tolist() == [3, 2, 1]  # l'ultima vince, massimo 3
-    assert out["allarme_motivo"].tolist() == ["Corretto a mano", "x", ""]
+    assert out["livello_allarme"].tolist() == [5, 2, 4]  # l'ultima correzione vince
+    assert out["allarme_motivo"].tolist() == ["Corretto a mano", "x", "Valutato a mano"]
     assert out["ambito_geografico"].tolist() == ["Italia", "Europa", "Italia"]
+    assert out["temi"].tolist() == ["", "", "Minori|Diritti Digitali"]

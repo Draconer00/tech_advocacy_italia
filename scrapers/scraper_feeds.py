@@ -13,8 +13,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scrapers.comune import DATA, contiene, data_voce, documento, leggi_voce, salva, scarica_feed
-from scrapers.scraper_tech_news import KEYWORD_RILEVANZA
+from scrapers.comune import DATA, data_voce, documento, leggi_voce, salva, scarica_feed
+from scrapers.scraper_tech_news import e_rilevante_it
 from utils.logger_config import setup_logger
 from utils.traduzione import traduci_in_italiano
 
@@ -29,11 +29,19 @@ _RE_RILEVANTE_ESTERO = re.compile(
     r"|biometri\w*|cybersecurity|ransomware|data breach\w*|datenpanne\w*|data brokers?|data protection"
     r"|datenschutz\w*|personal data|personenbezogen\w*|vorratsdaten\w*|encrypt\w*|verschlüssel\w*"
     r"|chatkontrolle|chat control|dsa|dma|digital rights|digital services act|digital markets act"
-    r"|content moderation|disinformation|desinformation|censorship|zensur|net neutrality|netzneutralität)\b", re.I)
+    r"|content moderation|disinformation|desinformation|censorship|zensur|net neutrality|netzneutralität"
+    r"|open internet|digital omnibus)\b", re.I)
+
+
+# Solo maiuscole, perché "ai" è una preposizione. Non vale per le testate tech, dove
+# "AI" compare in quasi ogni annuncio di prodotto.
+_RE_IA = re.compile(r"\b(?:AI|IA)\b")
 
 
 def e_rilevante(testo: str, lingua: str) -> bool:
-    return contiene(testo, KEYWORD_RILEVANZA) if lingua == "it" else bool(_RE_RILEVANTE_ESTERO.search(testo))
+    if lingua == "it":
+        return e_rilevante_it(testo) or bool(_RE_IA.search(testo))
+    return bool(_RE_RILEVANTE_ESTERO.search(testo))
 
 
 def _si(valore: str) -> bool:

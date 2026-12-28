@@ -1,11 +1,13 @@
 import sys
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scrapers import comune
+from scrapers import comune, scraper_dati_aperti as aperti
+from scrapers.scraper_feeds import e_rilevante
 from scrapers.scraper_ong import FONTI_ONG, PROFILI_ONG
 
 RSS = b"""<rss version="2.0"><channel><title>t</title><item><title>A &amp; B</title>
@@ -50,3 +52,37 @@ def test_salva_aggiunge_senza_ripetere(cartella):
 
 def test_ogni_ong_ha_un_profilo():
     assert all({"tipo_organizzazione", "area_geografica", "descrizione"} <= PROFILI_ONG[n].keys() for n in FONTI_ONG)
+
+
+@pytest.mark.parametrize("testo, atteso", [
+    ("Spyware contro i giornalisti", True),
+    ("Una legge nazionale sull'IA", True),
+    ("Consigli ai lettori, garantendo la traduzione simultanea", False),
+    ("La roadmap per i dirigenti", False),
+])
+def test_filtro_italiano(testo, atteso):
+    assert e_rilevante(testo, "it") is atteso
+
+
+def test_consultazione_usa_la_scadenza_aperta_piu_vicina():
+    def fase(stato, fine):
+        return {"receivingFeedbackStatus": stato, "feedbackStartDate": "2026/12/01 10:00:00", "feedbackEndDate": fine}
+    fasi = [fase("CLOSED", "2027/01/01 23:59:59"), fase("OPEN", "2027/01/18 23:59:59"),
+            fase("OPEN", "2027/01/15 23:59:59"), fase("OPEN", "2026/12/02 23:59:59"), fase("OPEN", None)]
+    assert aperti.scadenza_aperta(fasi, date(2026, 12, 28)) == ("2026-12-01", date(2027, 1, 15))
+    assert aperti.scadenza_aperta(fasi[:1], date(2026, 12, 28)) is None
+
+
+def test_eurlex_preferisce_la_sentenza_alla_sintesi(monkeypatch):
+    righe = [{"celex": c, "data": "2026-12-01", "titolo": t} for c, t in [
+        ("62025CJ0001_RES", "Sentenza.#A contro B.#Sintesi"), ("62025CJ0001", "Sentenza.#A contro B.#Dati personali"),
+        ("62025CJ0002_RES", "Sentenza.#C contro D.#Privacy"), ("52026XX0003", "Bilancio dell'agenzia")]]
+    monkeypatch.setattr(aperti, "_sparql", lambda *a: righe)
+    doc = aperti.scarica_eurlex()
+    assert [d["celex"] for d in doc] == ["62025CJ0001", "62025CJ0002"]
+    assert doc[0]["titolo"] == "Sentenza. A contro B." and doc[0]["testo_completo"].endswith("Dati personali")
+
+
+def test_archivio_non_raggiungibile_non_ferma_la_raccolta(monkeypatch):
+    monkeypatch.setattr(aperti, "scarica_json", lambda *a, **k: None)
+    assert aperti.scarica_consultazioni() == aperti.scarica_eurlex() == aperti.scarica_senato() == []

@@ -6,6 +6,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from nlp.deduplication import deduplica_dataframe
+from nlp.theme_matching import rileva_temi_batch, temi_lessicali
 from nlp.text_analysis import assegna_geografia, classifica_geografia, estrai_acronimi
 from scrapers.scraper_gpdp import estrai_data_pubblicazione
 
@@ -55,3 +56,37 @@ def test_deduplica():
          (None, "g", "x", ""), (None, "h", "y", "")],
         columns=["url", "hash_contenuto", "titolo", "titolo_originale"])
     assert deduplica_dataframe(df)["hash_contenuto"].tolist() == ["a", "b", "c", "f", "g", "h"]
+
+
+def test_sigle_a_parola_intera():
+    temi = {"IA": ["AI", "IA", "algoritm"], "Piattaforme": ["DSA"]}
+    assert temi_lessicali("La Cina verso una legge sull'IA", temi) == {"IA": "IA"}
+    assert temi_lessicali("Consigli ai genitori, handsaw", temi) == {}
+    assert temi_lessicali("Gli Algoritmi e il DSA", temi) == {"IA": "algoritm", "Piattaforme": "DSA"}
+
+
+class _ModelloFinto:
+    def encode(self, frasi, **_):  # nessuna vicinanza semantica: conta solo il lessico
+        return [[0.0, 0.0]] * len(frasi)
+
+
+def test_diritti_digitali_e_il_tema_ampio():
+    temi = {"Minori": ["minori online"], "Diritti Digitali": ["censura"]}
+    minori, censura, niente = rileva_temi_batch(["Tutela dei minori online", "Un caso di censura", "Pesca"],
+                                                temi, _ModelloFinto(), gerarchia={})
+    assert [(m["tema"], m["metodo"]) for m in minori] == [("Minori", "esatto"), ("Diritti Digitali", "tema_ampio")]
+    assert [(m["tema"], m["metodo"]) for m in censura] == [("Diritti Digitali", "esatto")]
+    assert niente == []
+
+
+def test_temi_specifici_solo_da_titolo_e_inizio():
+    temi = {"Privacy": ["privacy"], "Minori": ["minori online"], "Diritti Digitali": ["censura"]}
+    casi = [("Un convegno del Garante Privacy", "Auguri a tutti"),          # nome di ente
+            ("Bilancio", "x " * 300 + "minori online"),                    # citazione in fondo
+            ("Determina 1/26", "Questo contenuto contiene dati personali"),
+            ("Smart toys", "NEWSLETTER N. 558 minori online"),             # testo di altre notizie
+            ("Più privacy per tutti", "")]
+    esiti = rileva_temi_batch([x for _, x in casi], {**temi, "Dati": ["dati personali"]}, _ModelloFinto(),
+                              gerarchia={}, titoli=[t for t, _ in casi])
+    assert [[m["tema"] for m in e] for e in esiti] == [
+        [], ["Diritti Digitali"], [], ["Diritti Digitali"], ["Privacy", "Diritti Digitali"]]

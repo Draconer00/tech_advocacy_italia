@@ -34,6 +34,7 @@ import dati  # noqa: E402
 import grafici  # noqa: E402
 import tema  # noqa: E402
 import viste as V  # noqa: E402
+from nlp.allarme import SOGLIA_RILEVANTE  # noqa: E402
 from scrapers.scraper_ong import PROFILI_ONG  # noqa: E402
 from utils.ong_profile import carica_profilo_keywords_ong  # noqa: E402
 
@@ -162,9 +163,9 @@ def costruisci_schede(stamp: str) -> dict[str, list]:
 
     # 1. Panoramica
     nome_int, giorni = dati.INTERVALLI_HOME[dati.INTERVALLO_EXPORT]
-    df_home = dati.filtra_master(df_master, giorni)
+    df_home = dati.filtra_master(df_master, giorni, allarme_min=SOGLIA_RILEVANTE)
     schede['home'] = [V.testata_home(), V.filtri_attivi([
-        ('Intervallo', nome_int), ('Categorie, fonti e aree', 'tutte'), ('Allarme minimo', '1'),
+        ('Intervallo', nome_int), ('Categorie, fonti e aree', 'tutte'), ('Urgenza minima', str(SOGLIA_RILEVANTE)),
     ])] + V.vista_home(df_home, dati.carica_dati_raw_per_fonte())
 
     # 2. Campagne ONG
@@ -185,7 +186,7 @@ def costruisci_schede(stamp: str) -> dict[str, list]:
         schede['network'] = [V.testata_network(), V.Html(tema.rd(tema.callout('Nessun dato ONG disponibile.', 'warn')))]
     else:
         fonti_generaliste = {
-            "GNews": dati.carica_dati_gnews(), "Tech News Italiane": dati.carica_dati_tech_news(),
+            "Tech News Italiane": dati.carica_dati_tech_news(),
             "RSS Regolatori Europei": dati.carica_dati_rss_eu(), "Parlamento Europeo": dati.carica_dati_eu_parl(),
             "AGCOM": dati.carica_dati_agcom(),
         }
@@ -227,7 +228,7 @@ def costruisci_schede(stamp: str) -> dict[str, list]:
     schede['topic'] = blocchi + V.vista_registro(dati.carica_registro())
 
     # 8. Metodo
-    schede['metodo'] = V.vista_metodo(df_master, stamp, statico=True)
+    schede['metodo'] = V.vista_metodo(df_master, stamp, statico=True, scarti=dati.carica_scarti())
     return schede, df_master
 
 

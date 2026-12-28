@@ -35,12 +35,6 @@ python scrapers/scraper_ong.py
 ```
 Aggregates RSS feeds from 15 civil society organisations. Duplicates are resolved by URL downstream. Output: `data/raw/ong_sample.csv`.
 
-### News (GNews API)
-```bash
-python scrapers/scraper_gnews.py
-```
-Queries the GNews API for Italian-language articles on privacy, AI, and digital rights. Requires `GNEWS_API_KEY` (see README). Skips cleanly (exit 0) if the key isn't set. Output: `data/raw/gnews_sample.csv`.
-
 ### European Regulators
 ```bash
 python scrapers/scraper_rss_eu.py
@@ -57,7 +51,7 @@ Collects press releases, rulings, and public consultations from the AGCOM commun
 ```bash
 python scrapers/scraper_tech_news.py
 ```
-Monitors 7 Italian technology outlets (Punto Informatico, Agenda Digitale, and others). Filters articles by relevance to privacy, AI, GDPR, and digital regulation. Output: `data/raw/tech_news_sample.csv`.
+Monitors Agenda Digitale and Cybersecurity360. Filters articles by relevance to privacy, AI, GDPR, and digital regulation. Output: `data/raw/tech_news_sample.csv`.
 
 ### European Parliament
 ```bash
@@ -85,6 +79,17 @@ Generic RSS scraper driven entirely by `data/utils/feeds.csv` — one row per fe
 
 > Note on foreign-language feeds: the relevance filter runs on the source text, then only relevant items are translated, locally and without rate limits (about 900 MB of models, downloaded once). Machine translation can distort meaning: the dashboard marks translated items and `testo_originale` keeps the source text. Supported languages: EN, DE, FR; others stay in the original language.
 
+### Institutional archives (open data)
+```bash
+python scrapers/scraper_dati_aperti.py [days]
+```
+Queries three searchable archives with a shared list of specific terms (`TERMINI`), 60 days back by default; pass a larger number of days to backfill EUR-Lex and the bills.
+- **EU consultations** ("Have your say"): consultations open today, with the closing date in the title and in `scadenza`. Output: `consultazioni_ue_sample.csv`. The API is the one used by the public website and is undocumented, so it may change.
+- **EUR-Lex** (Publications Office SPARQL): acts, Commission proposals and communications, case law, matched on the Italian title. Its servers are not in sync and return partial lists, so the query is repeated and the answers merged. Output: `eurlex_sample.csv`.
+- **Italian bills** (dati.senato.it SPARQL, both chambers), with proposer and status. Output: `senato_sample.csv`.
+
+When a deadline or a status changes, the raw data keep both versions and the analysis uses the latest.
+
 > `scraper_gdpr_fines.py` (structured GDPR sanctions layer from GDPRhub) is planned but not yet implemented — see [FONTI_AGGIUNTIVE.md](FONTI_AGGIUNTIVE.md).
 
 ---
@@ -95,7 +100,7 @@ Generic RSS scraper driven entirely by `data/utils/feeds.csv` — one row per fe
 python nlp/text_analysis.py
 ```
 
-Processes all ten raw sources sequentially through the stages described in the README's [NLP Pipeline](README.md#nlp-pipeline) section. Output: `data/processed/*_analyzed.csv` (one per source) and `data/tech_advocacy.db`.
+Processes all thirteen raw sources sequentially through the stages described in the README's [NLP Pipeline](README.md#nlp-pipeline) section. Output: `data/processed/*_analyzed.csv` (one per source) and `data/tech_advocacy.db`.
 
 ---
 
@@ -161,7 +166,7 @@ Executes all scrapers, the NLP pipeline, and launches the dashboard in sequence.
 
 ## Automated Scheduling
 
-Same GitHub Actions workflow described in the README's [Automated Scheduling](README.md#automated-scheduling) section — daily at 02:17 UTC, results published as workflow artifacts (raw 14 days, processed 7), `GNEWS_API_KEY` required as a repository secret for the news scraper.
+Same GitHub Actions workflow described in the README's [Automated Scheduling](README.md#automated-scheduling) section — daily at 02:17 UTC, results published as workflow artifacts (raw 14 days, processed 7).
 
 ---
 

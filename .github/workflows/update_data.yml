@@ -53,15 +53,13 @@ jobs:
       # Uno scraper che fallisce o si blocca non ferma gli altri. Le fonti senza
       # dati diventano un avviso nella pagina del run, invece di passare inosservate.
       - name: Raccolta dalle fonti
-        env:
-          GNEWS_API_KEY: ${{ secrets.GNEWS_API_KEY }}
         run: |
           for f in scrapers/scraper_*.py; do
             echo "::group::$f"
             timeout 15m python "$f" || echo "::warning::$f non completato (codice $?)"
             echo "::endgroup::"
           done
-          for n in agcom cjeu eu_parl feeds gazzetta_ufficiale gnews gpdp ong rss_eu tech_news; do
+          for n in agcom cjeu consultazioni_ue eu_parl eurlex feeds gazzetta_ufficiale gpdp ong rss_eu senato tech_news; do
             [ -f "data/raw/${n}_sample.csv" ] || echo "::warning::$n: nessun dato raccolto oggi"
           done
 

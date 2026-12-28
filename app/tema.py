@@ -17,6 +17,8 @@ import pandas as pd
 import plotly.graph_objects as go
 import plotly.io as pio
 
+from nlp.allarme import SOGLIA_IMPORTANTE, SOGLIA_RILEVANTE
+
 # --- TOKEN -------------------------------------------------------------------
 COLORI = {
     'bg': '#f5f6f4', 'surface': '#ffffff', 'ink': '#17212b', 'muted': '#5b6670',
@@ -390,7 +392,7 @@ def doc_card(r: dict, estratto: int = 0) -> str:
     (dati.carica_dati_unificati): canale, sottofonte, data, titolo, url, temi,
     ambito_geografico, livello_allarme, allarme_motivo, entita, titolo_originale."""
     livello = pd.to_numeric(r.get('livello_allarme'), errors='coerce')
-    alto = livello >= 3
+    alto = livello >= SOGLIA_IMPORTANTE
     sorgente = ' · '.join(x for x in [esc(r.get('canale')), esc(r.get('sottofonte'))] if x)
     titolo = esc(r.get('titolo')) or '(senza titolo)'
     url = str(r.get('url') or '').strip()
@@ -403,10 +405,10 @@ def doc_card(r: dict, estratto: int = 0) -> str:
     if r.get('ambito_geografico'):
         pills += f'<span class="pill">{esc(r.get("ambito_geografico"))}</span>'
     motivo = str(r.get('allarme_motivo') or '')
-    if livello >= 2:
-        nome = 'Allarme alto' if alto else 'Da seguire'
-        pills += (f'<span class="pill {"p-alto" if alto else "p-medio"}">'
-                  f'{nome}{" · " + esc(motivo) if motivo else ""}</span>')
+    if pd.notna(livello):
+        classe = ' p-alto' if alto else ' p-medio' if livello >= SOGLIA_RILEVANTE else ''
+        pills += (f'<span class="pill{classe}">Urgenza {int(livello)}/5'
+                  f'{" · " + esc(motivo) if motivo else ""}</span>')
     if r.get('manuale'):
         pills += '<span class="pill p-manuale">Inserito a mano</span>'
     originale = str(r.get('titolo_originale') or '')

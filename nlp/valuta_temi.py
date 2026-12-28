@@ -42,8 +42,8 @@ try:
 except Exception:
     pass
 
-from nlp.theme_matching import (carica_temi, carica_soglie, carica_gerarchia, macro_temi,
-                                temi_lessicali, matrice_similarita,
+from nlp.theme_matching import (TEMA_GENERALE, carica_temi, carica_soglie, carica_gerarchia, macro_temi,
+                                temi_lessicali, testo_principale, matrice_similarita,
                                 SOGLIA_SEMANTICA as SOGLIA_DEFAULT)
 from nlp.deduplication import get_embedding_model
 
@@ -63,9 +63,6 @@ def _carica_documenti(fonte: str | None) -> pd.DataFrame:
         if 'testo_completo' not in df.columns:
             continue
         for _, r in df.iterrows():
-            # STESSO input della pipeline (processa_dataframe rileva i temi su
-            # testo_completo, già ripulito): si valuta il sistema reale, non una
-            # variante con il titolo aggiunto.
             testo = str(r.get('testo_completo', '')) if pd.notna(r.get('testo_completo')) else ''
             if not testo.strip():
                 continue
@@ -74,6 +71,8 @@ def _carica_documenti(fonte: str | None) -> pd.DataFrame:
                 'titolo': str(r.get('titolo', ''))[:110],
                 'fonte': nome.replace('_analyzed.csv', ''),
                 'testo': testo,
+                # Stesso input della pipeline: si valuta il sistema reale.
+                'principale': testo_principale(r.get('titolo', ''), testo),
             })
     return pd.DataFrame(righe)
 
@@ -252,14 +251,15 @@ def valuta_gold(docs_df, temi, etichette, sim, percorso_gold, soglie, soglie_map
         print(f"\n[gold] Nessun id in comune tra {percorso_gold} e i documenti processati.")
         return
 
-    testi = docs_df['testo'].tolist()
+    testi = docs_df['principale'].tolist()
     lex = {i: set(temi_lessicali(testi[i], temi)) for i in idx_gold}
     # Stessa regola della pipeline: un sotto-tema implica il padre. Si valutano
     # solo i temi che il gold può giudicare (macro-temi + quelli usati nelle
     # etichette): un sotto-tema mai etichettato non è un falso positivo.
     padre_di = carica_gerarchia()
-    universo = set(macro_temi()) | {t for v in atteso.values() for t in v}
-    veri = [atteso[docs_df['id'].iloc[i]] for i in idx_gold]
+    # Il tema ampio si assegna per definizione, e questo gold lo usa in senso stretto: escluso.
+    universo = (set(macro_temi()) | {t for v in atteso.values() for t in v}) - {TEMA_GENERALE}
+    veri = [atteso[docs_df['id'].iloc[i]] & universo for i in idx_gold]
 
     def predici(soglia_di: dict[str, float]) -> list[set[str]]:
         out = []
@@ -340,17 +340,17 @@ def main():
     temi = carica_temi()
     print(f"Documenti: {len(docs_df)} | Temi: {len(temi)} | calcolo embedding...")
 
-    etichette, sim = matrice_similarita(docs_df['testo'].tolist(), temi, get_embedding_model())
+    etichette, sim = matrice_similarita(docs_df['principale'].tolist(), temi, get_embedding_model())
 
     # Soglia per-tema configurata in temi.csv; --soglia la sovrascrive (esplorazione).
     soglie_map = carica_soglie()
     if args.soglia is not None:
         soglie_map = {t: args.soglia for t in temi}
 
-    sweep(docs_df['testo'].tolist(), temi, etichette, sim, _SOGLIE_DEFAULT)
-    config_attuale(docs_df['testo'].tolist(), temi, etichette, sim, soglie_map)
+    sweep(docs_df['principale'].tolist(), temi, etichette, sim, _SOGLIE_DEFAULT)
+    config_attuale(docs_df['principale'].tolist(), temi, etichette, sim, soglie_map)
     if args.esempi:
-        esempi(docs_df['testo'].tolist(), docs_df['titolo'].tolist(),
+        esempi(docs_df['principale'].tolist(), docs_df['titolo'].tolist(),
                docs_df['fonte'].tolist(), temi, etichette, sim, soglie_map, args.esempi)
     if args.gold and os.path.exists(args.gold):
         valuta_gold(docs_df, temi, etichette, sim, args.gold, _SOGLIE_DEFAULT, soglie_map)
