@@ -4,11 +4,12 @@ estrae provvedimenti e comunicati, seguendo i redirect intermedi con cui il
 sito pubblica il testo integrale dei documenti.
 """
 import os
+import re
 import sys
 import hashlib
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime
+from datetime import date, datetime
 
 import pandas as pd
 import requests
@@ -21,6 +22,29 @@ if _ROOT not in sys.path:
 from utils.logger_config import setup_logger
 
 logger = setup_logger(__name__)
+
+_MESI = ("gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio",
+         "agosto", "settembre", "ottobre", "novembre", "dicembre")
+_DATA = rf"(\d{{1,2}})°?\s+({'|'.join(_MESI)})\s+(20\d\d)"
+_RE_DATA_TITOLO = re.compile(rf"^\s*provvedimento del\s+{_DATA}", re.I)
+_RE_DATA_TESTO = (
+    re.compile(rf"^\s*newsletter n\.\s*\d+\s+del(?:l['’])?\s*{_DATA}", re.I),
+    re.compile(rf"\bRoma,\s+{_DATA}", re.I),  # chiusura dei comunicati
+)
+
+
+def estrai_data_pubblicazione(titolo: str, testo: str) -> str:
+    """Data dichiarata nel documento (ISO), o '' se non c'è: il sito non la espone
+    altrove, e la data di raccolta non va spacciata per data di pubblicazione."""
+    trovata = _RE_DATA_TITOLO.search(titolo) or next(
+        (m for m in (r.search(testo) for r in _RE_DATA_TESTO) if m), None)
+    if not trovata:
+        return ""
+    giorno, mese, anno = trovata.groups()
+    try:
+        return date(int(anno), _MESI.index(mese.lower()) + 1, int(giorno)).isoformat()
+    except ValueError:
+        return ""
 
 
 def estrai_testo_completo(url: str, session: requests.Session) -> str:
@@ -57,7 +81,8 @@ def estrai_testo_completo(url: str, session: requests.Session) -> str:
                 zuppa = BeautifulSoup(risposta.content, 'html.parser')
 
         paragrafi = zuppa.find_all('p')
-        testo = " ".join(p.text.strip() for p in paragrafi if len(p.text.strip()) > 20)
+        testo = " ".join(p.text.strip() for p in paragrafi if len(p.text.strip()) > 20
+                         or p.text.strip().startswith('Roma,'))  # la data può essere breve
         if not testo or len(testo) < 50:
             testo = zuppa.text.strip()[:1000]
         return testo
@@ -114,7 +139,7 @@ def scrape_provvedimenti_garante() -> pd.DataFrame:
                     provvedimenti.append({
                         'id_univoco':        hash_contenuto,
                         'fonte':             'gpdp',
-                        'data_pubblicazione': datetime.now().date().isoformat(),
+                        'data_pubblicazione': estrai_data_pubblicazione(item['titolo'], testo),
                         'data_scraping':     datetime.now().isoformat(),
                         'titolo':            item['titolo'],
                         'url':               item['link'],

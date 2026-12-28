@@ -10,7 +10,7 @@ Technical roadmap for improving the NLP pipeline in `nlp/text_analysis.py`. Item
 |-----------|-------------|
 | NER | General-purpose Italian model (`it_core_news_md`) underperforms on legal and regulatory terminology; regulatory body names and jurisdiction-specific acronyms are frequently misclassified |
 | Geographic classification | Rule-based matching; does not handle implicit geographic references or multilingual abbreviations |
-| Sentiment | Rule-based; insufficient for formal legal language where polarity signals are weak or hedged |
+| Alert level | Keyword rules on the title: they miss news phrased without those words and cannot judge severity |
 | Translation | Translate-then-process approach for non-Italian sources introduces information loss |
 | Topic structure | TF-IDF keywords reflect term frequency but do not capture stable thematic clusters across the corpus. Mitigated on two fronts: (a) documents are tagged against a curated theme lexicon (`data/utils/temi.csv`) with a **hybrid** matcher — exact lexical + semantic embedding (`nlp/theme_matching.py`) — persisted as `temi_rilevati`/`temi_dettaglio`; (b) an unsupervised **BERTopic discovery layer** (`nlp/topic_discovery.py`) surfaces emergent clusters *not* in the lexicon; (c) the lexicon is a **two-level registry** (8 stable macro-themes + dynamic sub-themes) so a discovered topic can be promoted to a tracked sub-theme after human review. TF-IDF itself now excludes HTML/web junk tokens. Remaining limits: new sub-themes are uncalibrated until the gold set covers them, and BERTopic topic IDs are not stable across runs (a promoted sub-theme records its source topic's keywords, not just the ID) |
 
@@ -47,13 +47,13 @@ Extend the pipeline to extract subject-verb-object triples from document text, r
 
 Open follow-ups: calibrate sub-theme thresholds with targeted gold labels (a small per-sub-theme worksheet); optionally match topics across BERTopic runs (centroid similarity) to follow a candidate over time before promoting it.
 
-### Sentiment Refinement
+### Linked NGO (to be redesigned)
 
-Replace the current rule-based sentiment classifier with a transformer model fine-tuned on legal and regulatory text, improving stance detection in documents where polarity is expressed through formal, hedged language.
+The "ONG collegata" label was removed on 2026-12-24: it counted generic profile keywords, and disagreed with the actual publisher in 61% of NGO documents. A reliable version should separate three facts: who **published** a document (known), who is **named** in it (exact names and aliases, whole words), and who **works on the same theme** (shared themes, shown as a suggestion, never as a link). It needs a small hand-labeled sample to measure precision before returning to the dashboard. `nlp/entity_linking.py` is kept for the network graph.
 
 ### NGO Testimony Integration
 
-Incorporate structured first-person input from monitored organisations (position statements, declared priorities) as an additional training signal for the entity linker and urgency classifier. This grounds model predictions in explicitly annotated domain knowledge provided by the organisations themselves.
+Incorporate structured first-person input from monitored organisations (position statements, declared priorities) as an additional training signal for the linked-NGO feature. This grounds model predictions in explicitly annotated domain knowledge provided by the organisations themselves.
 
 ---
 
@@ -70,11 +70,13 @@ Incorporate structured first-person input from monitored organisations (position
 | Two-level theme registry (8 stable macro-themes + dynamic sub-themes; `padre`/`stato`/`dal`/`origine` columns in `temi.csv`) | Implemented (2026-09-30) — see "Topic Modelling and Dynamic Themes" above |
 | Sub-theme threshold calibration | Planned — per-sub-theme gold labels; until then, the conservative option is `soglia = 1.0` (exact terms only) |
 | Theme gold set for objective P/R/F1 tuning | Labeled (2026-10-01): 110/129 docs, 107 evaluable. `valuta_temi.py --gold` reports micro/macro P/R/F1, exact match, per-theme TP/FP/FN, a global-threshold sweep and the best threshold per theme. First result: hybrid micro F1 0.646 vs lexical-only 0.553 (recall 0.607 vs 0.468, precision stable ~0.68). Stratified, edge-heavy sample: use it to choose thresholds, not as a corpus-wide estimate |
-| Fuzzy deduplication (SequenceMatcher) | Implemented |
-| Semantic deduplication (sentence-transformers) | Implemented |
+| Fuzzy entity deduplication (SequenceMatcher) | Implemented |
+| Document deduplication by URL | Implemented (2026-12-24) — replaces embedding + DBSCAN clustering, which dropped distinct acts with similar wording |
 | Geographic classification | Implemented |
-| Sentiment analysis (rule-based) | Implemented |
-| Urgency index (active learning) | Implemented |
+| Sentiment analysis | Removed (2026-12-24) — a product-review model, misleading on legal and policy text |
+| Alert level (rules with reason, `nlp/allarme.py`) | Implemented (2026-12-24) — replaces a classifier trained on 10 labels |
+| English seed terms in `temi.csv` | Implemented (2026-12-24) — hybrid micro F1 on the gold set 0.660 → 0.709 (recall 0.626 → 0.776) |
+| Linked NGO | Planned — redesign, see above |
 | Gazzetta Ufficiale / CJEU NLP integration | Implemented (2026-08-31) |
 | GDPR fines structured layer | Planned (scraper not yet implemented — see FONTI_AGGIUNTIVE.md) |
 | Domain-adapted NER | Planned |

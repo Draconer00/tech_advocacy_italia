@@ -7,8 +7,8 @@ Substack o un feed istituzionale diventa una riga di CSV, non un nuovo file.
 
 Ogni feed dichiara: nome, url, tipo_fonte, trust_tier (1=istituzionale,
 2=media/blog, 3=opinione), filtro_rilevanza (si/no), lingua, attivo.
-I contenuti non italiani vengono tradotti; i feed rumorosi passano per il filtro
-keyword condiviso con lo scraper tech_news.
+I feed rumorosi passano per un filtro a keyword (in italiano quello di tech_news),
+applicato al testo originale: solo ciò che è rilevante viene poi tradotto.
 
 Regole CLAUDE.md rispettate: timeout sulle richieste, snapshot grezzo su
 fallimento estrazione, nessuno scarto silenzioso (le esclusioni per rilevanza
@@ -17,9 +17,9 @@ per separare i fatti (atti ufficiali) dall'opinione (blog/newsletter).
 """
 import os
 import sys
+import re
 import csv
 import hashlib
-import time
 from datetime import datetime
 
 import feedparser
@@ -32,9 +32,8 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 from utils.logger_config import setup_logger
-# Riuso di componenti già testati (DRY): filtro rilevanza e traduzione robusta.
+from utils.traduzione import traduci_in_italiano
 from scrapers.scraper_tech_news import is_rilevante
-from scrapers.scraper_rss_eu import traduci_in_italiano
 
 logger = setup_logger(__name__)
 
@@ -46,6 +45,19 @@ _TIMEOUT = 15
 _USER_AGENT = "Mozilla/5.0 (compatible; AdvocacyRadar/1.0)"
 
 _VERO = ('si', 'sì', 'true', '1', 'yes')
+
+# Filtro per i feed non italiani, a parole intere sul testo originale (EN e DE).
+_RE_RILEVANTE_ESTERO = re.compile(
+    r"\b(privacy|gdpr|dsgvo|ai|ki|artificial intelligence|künstliche\w* intelligenz|algorithm\w*|chatbots?"
+    r"|deepfakes?|surveillance|überwach\w*|spyware|staatstrojaner|facial recognition|gesichtserkennung"
+    r"|biometri\w*|cybersecurity|ransomware|data breach\w*|datenpanne\w*|data brokers?|data protection"
+    r"|datenschutz\w*|personal data|personenbezogen\w*|vorratsdaten\w*|encrypt\w*|verschlüssel\w*"
+    r"|chatkontrolle|chat control|dsa|dma|digital rights|digital services act|digital markets act"
+    r"|content moderation|disinformation|desinformation|censorship|zensur|net neutrality|netzneutralität)\b", re.I)
+
+
+def e_rilevante(testo: str, lingua: str) -> bool:
+    return is_rilevante(testo) if lingua == 'it' else bool(_RE_RILEVANTE_ESTERO.search(testo))
 
 
 def pulisci_html(testo: str) -> str:
@@ -98,7 +110,10 @@ def _processa_feed(cfg: dict) -> list[dict]:
 
     logger.info("Connessione a: %s", nome)
     try:
-        feed = feedparser.parse(url, request_headers={"User-Agent": _USER_AGENT})
+        # Scaricato con requests: ha un timeout, e FRA non risponde al client di feedparser.
+        risposta = requests.get(url, headers={"User-Agent": _USER_AGENT}, timeout=_TIMEOUT)
+        risposta.raise_for_status()
+        feed = feedparser.parse(risposta.content)
     except Exception as e:
         logger.error("Errore parsing feed '%s': %s", nome, e)
         _salva_snapshot(nome, url)
@@ -117,17 +132,18 @@ def _processa_feed(cfg: dict) -> list[dict]:
         if not titolo:
             continue
 
-        if lingua != 'it':
-            time.sleep(1)  # cortesia verso l'endpoint di traduzione (rate-limit)
-            titolo = traduci_in_italiano(titolo)
-            sommario = traduci_in_italiano(sommario)
-
-        testo_completo = f"{titolo} {sommario}".strip()
-
         # Scarto per rilevanza: loggato e conteggiato, mai silenzioso.
-        if applica_filtro and not is_rilevante(testo_completo):
+        testo_originale = f"{titolo} {sommario}".strip()
+        if applica_filtro and not e_rilevante(testo_originale, lingua):
             scartati += 1
             continue
+
+        titolo_originale = ''
+        if lingua != 'it':
+            titolo_originale = titolo
+            titolo = traduci_in_italiano(titolo, lingua)
+            sommario = traduci_in_italiano(sommario, lingua)
+        testo_completo = f"{titolo} {sommario}".strip()
 
         hash_contenuto = hashlib.sha256(testo_completo.encode('utf-8')).hexdigest()
         risultati.append({
@@ -146,6 +162,9 @@ def _processa_feed(cfg: dict) -> list[dict]:
             # Metadati per separare fatti da opinione a valle
             'tipo_fonte':         tipo_fonte,
             'trust_tier':         trust_tier,
+            # Solo per i feed tradotti: utils/archivio.py lo usa contro i doppioni
+            'titolo_originale':   titolo_originale,
+            'testo_originale':    testo_originale if titolo_originale else '',
         })
 
     logger.info("%s: %d rilevanti, %d scartati su %d esaminati",

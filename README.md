@@ -31,7 +31,8 @@ tech_advocacy_italia/
 │   # planned: scraper_gdpr_fines.py — structured GDPR sanctions layer (GDPRhub / enforcementtracker)
 │
 ├── nlp/                       ← NLP processing layer
-│   ├── text_analysis.py       ← spaCy NER, TF-IDF, sentiment, active learning (main pipeline)
+│   ├── text_analysis.py       ← spaCy NER, TF-IDF, geography, themes (main pipeline)
+│   ├── allarme.py             ← rule-based alert level, with the reason for each match
 │   ├── theme_matching.py      ← theme registry (macro-themes + sub-themes) and hybrid theme tagging
 │   ├── topic_discovery.py     ← BERTopic discovery layer, compares topics with the theme registry (offline)
 │   ├── valuta_temi.py         ← theme-threshold calibration and gold-set evaluation (P/R/F1)
@@ -61,7 +62,7 @@ tech_advocacy_italia/
 
 ```
 GPDP (web)         →  gpdp_sample.csv               ─┐
-23 NGO RSS feeds   →  ong_sample.csv                 │
+14 NGO RSS feeds   →  ong_sample.csv                 │
 GNews API          →  gnews_sample.csv               │
 EU regulators      →  rss_eu_sample.csv              │
 AGCOM RSS          →  agcom_sample.csv               ├─→ text_analysis.py → *_analyzed.csv → SQLite
@@ -85,11 +86,10 @@ Each document is processed through the following stages:
 1. **Text cleaning** — HTML removal, URL stripping, domain-specific blacklist filtering
 2. **Named Entity Recognition** — spaCy `it_core_news_md`, categories: Organisation, Person, Location
 3. **TF-IDF keyword extraction** — corpus-wide vectorisation (scikit-learn), top keywords per document; stop words cover both Italian and English since some monitored NGOs (EFF, noyb, etc.) publish in English
-4. **Geographic classification** — rule-based: Italy / Europe / International
-5. **Fuzzy deduplication** — `SequenceMatcher` at threshold 0.85
-6. **Entity linking** — keyword-overlap scoring against NGO profile registry
-7. **Urgency index** — 1–5 score via sentence-transformers embeddings + active learning classifier
-8. **Thematic tagging (hybrid)** — each document is tagged with digital-rights themes using a curated lexicon (`data/utils/temi.csv`): an **exact** substring match (high precision, deterministic) plus a **semantic** embedding match (sentence-transformers cosine ≥ threshold) that recovers synonyms, paraphrases, and other languages the literal match misses. Method (`esatto`/`semantico`/`da_sottotema`), score, and matched seed term are stored per tag so the classification stays auditable. Themes are organised in two levels (macro-themes and sub-themes) — see [Themes and Sub-themes](#themes-and-sub-themes)
+4. **Geographic classification** — rule-based: for institutions, the area of the issuing body; for NGOs, press and feeds, the area cited most in the text (whole words), falling back to the area of the source
+5. **Deduplication** — one document per URL (latest version, translated if available). Similar but distinct acts are kept. Entities within a document are merged with `SequenceMatcher` at threshold 0.85
+6. **Thematic tagging (hybrid)** — each document is tagged with digital-rights themes using a curated lexicon (`data/utils/temi.csv`): an **exact** substring match (high precision, deterministic) plus a **semantic** embedding match (sentence-transformers cosine ≥ threshold) that recovers synonyms, paraphrases, and other languages the literal match misses. Method (`esatto`/`semantico`/`da_sottotema`), score, and matched seed term are stored per tag so the classification stays auditable. Themes are organised in two levels (macro-themes and sub-themes) — see [Themes and Sub-themes](#themes-and-sub-themes)
+7. **Alert level** — rules (`nlp/allarme.py`): 3 when the title reports a penalty, data breach, ban or legal action; 2 for weaker signals; 1 otherwise or when no theme matches. The matched word is stored as the reason. It describes the type of news, not its severity
 
 ---
 
@@ -130,6 +130,12 @@ topic_discovery.py (BERTopic)  →  topic compared with existing themes  →  op
 - **BERTopic proposes, a person decides.** Topics are statistical and can shift between runs; nothing enters the registry without explicit human approval.
 - **New sub-themes are uncalibrated.** Their default threshold (0.55) has not been measured against labeled data. Starting at `1.0` (exact terms only) is the conservative choice until the gold set covers them.
 - **The gold set is labeled with macro-themes only.** When evaluating, a sub-theme prediction counts as a prediction of its parent.
+
+---
+
+### Publication dates
+
+Garante pages expose no publication date: it is read from the document itself (newsletter header, "Roma, …" closing line, or title). When none is stated the date stays empty, and the document appears only under "Tutto lo storico".
 
 ---
 
@@ -180,10 +186,8 @@ Columns added by `text_analysis.py` on top of each source's raw schema:
 | `Parole_Chiave` | TF-IDF keyword list |
 | `Entita_Coinvolte` | spaCy NER output: `"Entity \|\| Category"` |
 | `Ambito_Geografico` | Geographic scope classification |
-| `Sentiment_Direzione` | Document tone: Positivo / Negativo / Neutro |
-| `livello_allarme` | Urgency score 1–5 |
-| `ong_collegata` | NGO/institution linked via keyword-overlap scoring |
-| `ong_link_score` | Confidence of the entity-linking match (low score = uncertain) |
+| `livello_allarme` | Alert level 1–3 (rules) |
+| `allarme_motivo` | Why the level is above 1: rule and matched word |
 | `temi_rilevati` | Digital-rights themes tagged on the document (pipe-separated) |
 | `temi_dettaglio` | JSON trace per theme: `{tema, metodo (esatto/semantico/da_sottotema), score, seme}` for auditability |
 
@@ -191,7 +195,7 @@ Columns added by `text_analysis.py` on top of each source's raw schema:
 
 ## Human-in-the-Loop
 
-All model outputs are correctable from the dashboard. Corrections are appended to `data/processed/training_data_feedback.csv` — the only piece of scraped-data `data/` versioned in the repo, since it's curated ground truth rather than scraped raw data — and used to retrain the urgency classifier on the next pipeline run (locally via `run_pipeline.py`, or in CI once the corrections are committed and pushed). This creates a continuous improvement loop without requiring changes to the pipeline code.
+All model outputs are correctable from the dashboard. Corrections are appended to `data/processed/training_data_feedback.csv` — the only piece of scraped-data `data/` versioned in the repo, since it's curated ground truth rather than scraped raw data — and override the automatic alert level and geographic area as soon as the dashboard reloads.
 
 Two smaller human-curated inputs work the same way, each kept in its own file so the append-only NLP-generated CSVs are never hand-edited: NGO documents added manually from the Campagne ONG tab (`data/processed/ong_manual_entries.csv`, merged in at read time by the dashboard) and the per-NGO curated keyword profile used by the Network Temi tab (`data/config/ong_keywords_profilo.csv`, timestamped backup on every edit).
 
@@ -202,8 +206,7 @@ The theme registry follows the same principle: sub-themes are curated by a perso
 ## Quick Start
 
 ```bash
-# Use a dedicated virtual environment: the urgency model (models/impact_classifier.pkl)
-# is only reliable with the exact scikit-learn version pinned in requirements.txt.
+# Use a dedicated virtual environment.
 python -m venv .venv
 # Windows:
 .venv\Scripts\activate

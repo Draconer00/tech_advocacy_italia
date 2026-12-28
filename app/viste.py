@@ -103,7 +103,7 @@ def testata_home() -> Html:
     return Html(tema.rd(tema.sec_head(
         'Home Radar', 'Panoramica generale',
         'Volume dei documenti raccolti nel tempo e ultime uscite, da tutte le fonti processate. '
-        'In rosso i documenti con allarme alto (livello 3).')))
+        'In rosso i documenti con allarme alto: sanzioni, violazioni di dati, divieti, azioni legali.')))
 
 
 def vista_home(df: pd.DataFrame, dati_raw: dict) -> list:
@@ -454,18 +454,21 @@ def vista_metodo(df_master: pd.DataFrame, stamp: str, statico: bool) -> list:
     voci = [
         f'{esc(stamp)}. Dati letti dai file <code>data/processed/*_analyzed.csv</code> (più i documenti ONG '
         f'inseriti a mano); nessun dato viene modificato o aggiunto da questa vista.',
-        'Temi, sentiment, ambito geografico, livello di allarme ed entità sono <strong>classificazioni automatiche</strong> '
+        'Temi, ambito geografico, livello di allarme ed entità sono <strong>classificazioni automatiche</strong> '
         'della pipeline NLP, non fatti verificati.',
         f'{fmt_int(senza_tema)} documenti su {fmt_int(len(df_master))} non hanno un tema; '
         f'{fmt_int(senza_data)} non hanno una data di pubblicazione.',
-        'Il collegamento notizia → ONG (<code>ong_link_score</code>) e notizia → tema nel network sono calcolati per '
-        'sovrapposizione lessicale: vanno letti come indicativi.',
+        'Nel network, il collegamento notizia → tema è calcolato per sovrapposizione lessicale: va letto come indicativo.',
         'La mappa di posizionamento è una stima a regole (profilo ONG + parole chiave + ambito geografico), non una misura.',
         'I topic emergenti sono cluster statistici (BERTopic) e possono cambiare tra un\'esecuzione e l\'altra.',
         'Alcuni titoli possono contenere caratteri non leggibili: è un problema di codifica presente nei dati sorgente, '
         'mostrato così com\'è.',
-        'Il livello di allarme e la correzione delle classificazioni sono alimentati dall\'active learning: le correzioni '
-        'degli operatori vengono salvate in <code>training_data_feedback.csv</code> e usate al riaddestramento successivo.',
+        'Il livello di allarme è a regole: 3 (alto) se il titolo parla di una sanzione, una violazione di dati, un divieto '
+        'o un\'azione legale; 2 (da seguire) per segnali più deboli, come una consultazione; 1 per il resto e per ciò che '
+        'non tocca nessun tema. Ogni scheda riporta la parola che ha fatto scattare la regola. Misura il tipo di notizia, '
+        'non la sua gravità.',
+        'Le correzioni degli operatori vengono salvate in <code>training_data_feedback.csv</code> e prevalgono sulle regole.',
+        'I titoli segnati come <em>Traduzione automatica</em> possono contenere errori: fa fede il titolo originale.',
     ]
     if statico:
         voci.append('Questa è una <strong>fotografia statica</strong> del dashboard: i filtri sono fissati ai valori '

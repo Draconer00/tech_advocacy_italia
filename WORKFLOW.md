@@ -14,7 +14,7 @@ Detailed runbook for running each pipeline stage individually. For a quick start
       ▼                    ▼                   ▼                    ▼
   35+ sources          CSV files         NER, TF-IDF,          7 analytical
   RSS + Web            SQLite DB         classification,       views, human
-  Auto-translate       Append-only       active learning        feedback loop
+  Auto-translate       Append-only       rules                  feedback loop
 ```
 
 ---
@@ -33,7 +33,7 @@ Extracts enforcement decisions and rulings from garanteprivacy.it. Resolves HTML
 ```bash
 python scrapers/scraper_ong.py
 ```
-Aggregates RSS feeds from 23 civil society organisations. Applies semantic deduplication via sentence-transformers. Output: `data/raw/ong_sample.csv`.
+Aggregates RSS feeds from 14 civil society organisations. Duplicates are resolved by URL downstream. Output: `data/raw/ong_sample.csv`.
 
 ### News (GNews API)
 ```bash
@@ -45,7 +45,7 @@ Queries the GNews API for Italian-language articles on privacy, AI, and digital 
 ```bash
 python scrapers/scraper_rss_eu.py
 ```
-Aggregates RSS feeds from EDPB, CNIL, ICO, and AEPD. All content is automatically translated to Italian via `deep-translator`. Output: `data/raw/rss_eu_sample.csv`.
+Aggregates RSS feeds from EDPB, EDPS and CNIL. Titles and summaries are translated to Italian by local Opus-MT models (`utils/traduzione.py`); the source text is kept in `testo_originale`. Output: `data/raw/rss_eu_sample.csv`.
 
 ### AGCOM
 ```bash
@@ -81,9 +81,9 @@ Aggregates the single CJEU press-release RSS feed (all subject areas), filtered 
 ```bash
 python scrapers/scraper_feeds.py
 ```
-Generic RSS scraper driven entirely by `data/utils/feeds.csv` — one row per feed (`nome,url,tipo_fonte,trust_tier,filtro_rilevanza,lingua,attivo`). Adding a blog or Substack means adding a CSV row, not writing code. Reuses the tech-news relevance filter (when `filtro_rilevanza=si`) and the `rss_eu` translator for non-Italian feeds. `tipo_fonte`/`trust_tier` flow through the pipeline and drive the dashboard's source-category classification. Output: `data/raw/feeds_sample.csv`.
+Generic RSS scraper driven entirely by `data/utils/feeds.csv` — one row per feed (`nome,url,tipo_fonte,trust_tier,filtro_rilevanza,lingua,attivo,area`). Adding a blog or Substack means adding a CSV row, not writing code. Reuses the tech-news relevance filter (when `filtro_rilevanza=si`) for Italian feeds, an English/German keyword filter on the source text for the others, and the shared `utils/traduzione.py` translator. `tipo_fonte`/`trust_tier` flow through the pipeline and drive the dashboard's source-category classification. Output: `data/raw/feeds_sample.csv`.
 
-> Note on foreign-language feeds: EN/DE/FR feeds are translated to Italian before the relevance filter runs. The free Google Translate endpoint rate-limits under bursty local runs — when translation fails the text stays foreign and the Italian filter over-drops it, so such feeds yield little locally but recover in spaced CI runs. Pre-filter-then-translate is a noted follow-up.
+> Note on foreign-language feeds: the relevance filter runs on the source text, then only relevant items are translated, locally and without rate limits (about 900 MB of models, downloaded once). Machine translation can distort meaning: the dashboard marks translated items and `testo_originale` keeps the source text. Supported languages: EN, DE, FR; others stay in the original language.
 
 > `scraper_gdpr_fines.py` (structured GDPR sanctions layer from GDPRhub) is planned but not yet implemented — see [FONTI_AGGIUNTIVE.md](FONTI_AGGIUNTIVE.md).
 
@@ -167,7 +167,7 @@ Same GitHub Actions workflow described in the README's [Automated Scheduling](RE
 
 ## Persistent Archive
 
-The raw history lives in a separate private repository, because the collected texts belong to third parties. `utils/archivio.py` merges it with `data/raw/`: rows are only ever added, and for the same `url` + `hash_contenuto` the first collected row is kept.
+The raw history lives in a separate private repository, because the collected texts belong to third parties. `utils/archivio.py` merges it with `data/raw/`: rows are only ever added, and for the same `url` + `hash_contenuto` the first collected row is kept. Machine-translated items (`titolo_originale` filled in) are matched by `url` alone, because their translation can change between runs or model versions; a second version is added only if the first one was left untranslated.
 
 **Setup (once)**
 

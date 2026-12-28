@@ -1,8 +1,8 @@
 """
 Pipeline NLP del progetto: legge i CSV grezzi prodotti dagli scraper e li
 arricchisce con pulizia del testo, NER, keyword TF-IDF, classificazione
-geografica, deduplicazione (fuzzy + semantica), entity linking verso le ONG
-monitorate e un indice di urgenza basato su active learning. L'output va in
+geografica, deduplicazione (per url), temi e un livello di allarme a regole
+(nlp/allarme.py). L'output va in
 `data/processed/*_analyzed.csv` e nella tabella SQLite `provvedimenti_analyzed`.
 """
 import os
@@ -11,10 +11,8 @@ import re
 import csv
 import html
 import math
-import random
 import sqlite3
 import time
-import joblib
 import psutil
 from collections import Counter
 from difflib import SequenceMatcher
@@ -42,9 +40,9 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 from utils.logger_config import setup_logger
-from scrapers.scraper_ong import PROFILI_ONG  # dict {nome_ong: {tipo, area, ...}}
+from scrapers.scraper_gpdp import estrai_data_pubblicazione
 from nlp.deduplication import deduplica_dataframe, get_embedding_model
-from nlp.entity_linking import link_ong
+from nlp.allarme import valuta_allarme
 from nlp.theme_matching import carica_temi, rileva_temi_batch, serializza
 
 logger = setup_logger(__name__)
@@ -55,7 +53,6 @@ logger = setup_logger(__name__)
 # non all'import del modulo — evita rallentamenti nel dashboard.
 # ==============================================
 _nlp = None
-_sentiment_pipe = None
 
 
 def _get_nlp():
@@ -69,18 +66,6 @@ def _get_nlp():
                 "Modello spaCy non trovato. Esegui: python -m spacy download it_core_news_md"
             )
     return _nlp
-
-
-def _get_sentiment_pipe():
-    global _sentiment_pipe
-    if _sentiment_pipe is None:
-        from transformers import pipeline
-        logger.info("Caricamento modello sentiment analysis BERT...")
-        _sentiment_pipe = pipeline(
-            "sentiment-analysis",
-            model="nlptown/bert-base-multilingual-uncased-sentiment",
-        )
-    return _sentiment_pipe
 
 
 # ===== PRIORITY 1.3: Blacklist dinamica da CSV =====
@@ -104,6 +89,7 @@ def carica_blacklist(filepath: str) -> set:
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 BLACKLIST_PATH = os.path.join(_SCRIPT_DIR, '..', 'data', 'utils', 'nlp_blacklist.csv')
 BLACKLIST = carica_blacklist(BLACKLIST_PATH)
+FEEDS_PATH = os.path.join(_SCRIPT_DIR, '..', 'data', 'utils', 'feeds.csv')
 
 
 # ==============================================
@@ -176,23 +162,6 @@ class PerformanceMetrics:
 metrics = PerformanceMetrics()
 
 
-# ===== PRIORITY 2.1: Sentiment Analysis =====
-def classifica_sentiment_provvedimento(testo: str) -> str:
-    """Classifica tono: POSITIVO (diritti tutelati) / NEGATIVO / NEUTRALE."""
-    testo_core = str(testo)[:500]
-    try:
-        result = _get_sentiment_pipe()(testo_core, truncation=True)
-        label = result[0]['label']
-        if label in ('5 stars', '4 stars'):
-            return 'POSITIVO (Diritti tutelati)'
-        if label in ('1 stars', '2 stars'):
-            return "NEGATIVO (Liberta' ristretta)"
-        return 'NEUTRALE'
-    except Exception as e:
-        logger.debug("Sentiment fallback NEUTRALE per eccezione: %s", e)
-        return 'NEUTRALE'
-
-
 # ===== PRIORITY 2.2: Riconoscimento Acronimi =====
 # Espanso con le normative EU post-2022 (DSA, DMA, NIS2, AI Act, DORA, eIDAS)
 # e le principali DPA europee (ICO, CNIL, AEPD, AGCOM).
@@ -218,13 +187,15 @@ ACRONIMI_LEGALI: dict[str, str] = {
 }
 
 
+# Parola intera. Le sigle corte solo in maiuscolo: "ICO" non è la fine di "tecnico".
+_RE_ACRONIMI = {
+    sigla: re.compile(rf"\b{sigla}\b", re.I if len(sigla) > 4 else 0) for sigla in ACRONIMI_LEGALI
+}
+
+
 def estrai_acronimi(testo: str) -> list[str]:
-    testo_upper = str(testo).upper()
-    return [
-        f"{sigla} || {categoria}"
-        for sigla, categoria in ACRONIMI_LEGALI.items()
-        if sigla.upper() in testo_upper
-    ]
+    return [f"{sigla} || {ACRONIMI_LEGALI[sigla]}"
+            for sigla, regex in _RE_ACRONIMI.items() if regex.search(str(testo))]
 
 
 # ===== PRIORITY 2.3: Keyword Extraction corpus-level =====
@@ -422,79 +393,54 @@ def calcola_score_posizionamento(testo: str) -> tuple[float, float]:
     return (score_tech_legale, score_geografia)
 
 
-def associa_ong(testo: str) -> str:
-    """
-    Entity linking: associa il testo alla ONG più pertinente via keyword-overlap.
-    Delega a nlp.entity_linking.link_ong, unico punto di definizione dell'algoritmo
-    (lo stesso usato dalla dashboard), così pipeline e UI restano allineate al paper.
-    """
-    return link_ong(testo, PROFILI_ONG)
+# Parole intere, mai sottostringhe ("usa" scattava su "causa").
+_RE_AREE = {
+    "Italia": re.compile(
+        r"\b(italia|italian[aoie]?|italy|roma|milano|agcom|agid|garante (?:della |per la )?privacy"
+        r"|palazzo chigi)\b", re.I),
+    "Europa": re.compile(
+        r"\b(ue|eu|europ\w+|bruxelles|brussels|edpb|edps|cnil|irlanda|ireland|irish|lussemburgo"
+        r"|francia|france|frances[ei]|french|germania|germany|tedesc\w+|german|spagna|spain"
+        r"|regno unito|uk|britannic\w+|britain|british|england|london|londra)\b", re.I),
+    "USA / Internazionale": re.compile(
+        r"\b(stati uniti|united states|american\w*|america|statunitens\w+|california\w*"
+        r"|washington|new york|texas|silicon valley|oltreoceano|casa bianca|white house|trump"
+        r"|canad\w+|brasil\w*|brazil\w*|afric\w+|australia\w*)\b", re.I),
+    "Asia": re.compile(
+        r"\b(cina|cines[ei]|china|chinese|giappon\w+|japan\w*|india|indian[aoie]?|corea\w*|korea\w*|asia\w*)\b",
+        re.I),
+}
+# Maiuscole obbligatorie: "usa" in italiano è un verbo, "us" in inglese un pronome.
+_RE_US = re.compile(r"\b(?:USA?\b|Usa\b|U\.S\.)")
+_AREA_ONG = {"Italia": "Italia", "Europa": "Europa", "Unione Europea": "Europa", "Regno Unito": "Europa"}
 
 
-def classifica_geografia(testo: str) -> str:
-    testo_lower = str(testo).lower()
-    parole_usa = ("stati uniti", "usa", "america", "california", "washington",
-                  "new york", "silicon valley", "oltreoceano")
-    parole_europa = ("unione europea", "comitato europeo", "edpb", "bruxelles",
-                     "parlamento europeo", "commissione europea", "irlanda",
-                     "lussemburgo", "corte di giustizia", "europeo", "europea")
-    parole_asia = ("cina", "giappone", "india", "corea", "sud-est asiatico", "asia")
-    if any(p in testo_lower for p in parole_usa):
-        return "USA / Internazionale"
-    if any(p in testo_lower for p in parole_europa):
-        return "Europa"
-    if any(p in testo_lower for p in parole_asia):
-        return "Asia"
-    return "Italia"
+def classifica_geografia(testo: str, predefinita: str = "Italia") -> str:
+    """Area più citata nel testo; a parità, o senza citazioni, l'area della fonte."""
+    testo = str(testo)
+    citazioni = {area: len(r.findall(testo)) for area, r in _RE_AREE.items()}
+    citazioni["USA / Internazionale"] += len(_RE_US.findall(testo))
+    massimo = max(citazioni.values())
+    if citazioni.get(predefinita, 0) == massimo:
+        return predefinita
+    return next(area for area, n in citazioni.items() if n == massimo)
 
 
-def carica_modello_impatto() -> tuple:
-    """
-    Carica il classificatore d'urgenza addestrato (Random Forest sulle correzioni).
-    Il modello di embedding NON viene deserializzato da un .pkl da ~480MB: è
-    pubblico e immutabile, quindi si riusa l'istanza condivisa della deduplica
-    (stesso paraphrase-multilingual-MiniLM-L12-v2, una sola copia in memoria).
-    """
-    cartella = os.path.dirname(os.path.abspath(__file__))
-    percorso_modello = os.path.join(cartella, '..', 'models', 'impact_classifier.pkl')
-    if os.path.exists(percorso_modello):
-        try:
-            import warnings
-            from sklearn.exceptions import InconsistentVersionWarning
-            from nlp.deduplication import get_embedding_model
-            # Un .pkl scikit-learn è affidabile solo con la STESSA versione con cui è
-            # stato salvato. sklearn emette un avviso per ogni albero della foresta:
-            # li raccogliamo e ne logghiamo UNO, esplicito e con il rimedio. Il
-            # caso tipico è lanciare la pipeline con un Python diverso dal .venv.
-            with warnings.catch_warnings(record=True) as avvisi:
-                warnings.simplefilter('always', InconsistentVersionWarning)
-                clf = joblib.load(percorso_modello)
-            skew = next((a.message for a in avvisi
-                         if issubclass(a.category, InconsistentVersionWarning)), None)
-            if skew is not None:
-                logger.warning(
-                    "Modello d'urgenza salvato con scikit-learn %s ma in uso %s (Python: %s): "
-                    "i livelli di allarme potrebbero non essere affidabili. Usa il Python del "
-                    ".venv (pip install -r requirements.txt) oppure riaddestra con "
-                    "'python nlp/train_impact_model.py'.",
-                    skew.original_sklearn_version, skew.current_sklearn_version, sys.executable,
-                )
-            return clf, get_embedding_model()
-        except Exception as e:
-            logger.warning("Errore caricamento modello impatto: %s", e)
-    return None, None
-
-
-def calcola_livello_allarme(testo: str, clf, embedding_model) -> int:
-    if clf is None or embedding_model is None:
-        return 2
-    testo = str(testo) if pd.notna(testo) else ''
-    try:
-        predizione = clf.predict(embedding_model.encode([testo]))[0]
-        return int(max(1, min(5, predizione)))
-    except Exception as e:
-        logger.warning("Errore predizione impatto: %s", e)
-        return 2
+def assegna_geografia(df: pd.DataFrame, area: str | None) -> pd.Series:
+    """Per le istituzioni l'ambito è quello dell'ente (`area`), non le parole del testo.
+    Per ONG, stampa e feed decide il testo, con l'area della fonte come riserva."""
+    if "serie" in df.columns:  # Gazzetta Ufficiale: la serie dice se l'atto è UE
+        return df["serie"].map(lambda s: "Europa" if s == "Unione Europea" else "Italia")
+    if area:
+        return pd.Series(area, index=df.index)
+    if "area_geografica" in df.columns:  # ONG
+        riserva = df["area_geografica"].map(lambda a: _AREA_ONG.get(a, "USA / Internazionale"))
+    elif "tipo_fonte" in df.columns:  # feed configurati in feeds.csv
+        feeds = pd.read_csv(FEEDS_PATH)
+        riserva = df["nome_testata"].map(dict(zip(feeds["nome"], feeds["area"]))).fillna("Italia")
+    else:
+        riserva = pd.Series("Italia", index=df.index)
+    return pd.Series([classifica_geografia(t, r) for t, r in zip(df["testo_completo"], riserva)], index=df.index)
 
 
 def _tipo_sqlite(dtype) -> str:
@@ -528,7 +474,7 @@ def _migra_schema_sqlite(conn: sqlite3.Connection, tabella: str, df: pd.DataFram
 def salva_in_sqlite(df: pd.DataFrame, db_path: str) -> None:
     """
     Salva in SQLite con strategia upsert:
-    append + deduplicazione in-place per hash_contenuto.
+    append + deduplicazione in-place per (url, hash_contenuto).
     Non sovrascrive mai la tabella intera (evita perdita dati su crash).
     """
     df_copy = df.copy()
@@ -563,7 +509,7 @@ def salva_in_sqlite(df: pd.DataFrame, db_path: str) -> None:
             DELETE FROM provvedimenti_analyzed
             WHERE rowid NOT IN (
                 SELECT MAX(rowid) FROM provvedimenti_analyzed
-                GROUP BY hash_contenuto
+                GROUP BY url, hash_contenuto
             )
         """)
         conn.commit()
@@ -573,10 +519,14 @@ def salva_in_sqlite(df: pd.DataFrame, db_path: str) -> None:
         logger.error("Errore salvataggio SQLite: %s", e)
 
 
-def processa_dataframe(df: pd.DataFrame, fonte_nome: str) -> pd.DataFrame:
+def processa_dataframe(df: pd.DataFrame, fonte_nome: str, area: str | None = None) -> pd.DataFrame:
     """Applica l'intera pipeline NLP a qualsiasi DataFrame in ingresso."""
     logger.info("Inizio analisi NLP per %s: %d documenti", fonte_nome, len(df))
-    clf, embedding_model = carica_modello_impatto()
+
+    n_prima = len(df)
+    df = deduplica_dataframe(df)
+    if len(df) < n_prima:
+        logger.info("Deduplica %s: %d versioni superate dello stesso url", fonte_nome, n_prima - len(df))
 
     # Pulizia HTML/footer PRIMA di ogni analisi: tutto ciò che segue (NER,
     # keyword, embedding, temi) lavora sul testo pulito. Il raw non si tocca.
@@ -588,16 +538,8 @@ def processa_dataframe(df: pd.DataFrame, fonte_nome: str) -> pd.DataFrame:
     if n_puliti:
         logger.info("Pulizia HTML/footer %s: %d/%d testi ripuliti", fonte_nome, n_puliti, len(df))
 
-    # Entity linking keyword-overlap + punteggio di confidenza (score basso = stima incerta)
-    _link = df['testo_completo'].apply(lambda t: link_ong(t, PROFILI_ONG, return_score=True))
-    df['ong_collegata'] = _link.apply(lambda r: r[0])
-    df['ong_link_score'] = _link.apply(lambda r: r[1])
-    df['Ambito_Geografico'] = df['testo_completo'].apply(classifica_geografia)
-    df['livello_allarme'] = df['testo_completo'].apply(
-        lambda t: calcola_livello_allarme(t, clf, embedding_model)
-    )
+    df['Ambito_Geografico'] = assegna_geografia(df, area)
     df['Entita_Coinvolte'] = df['testo_completo'].apply(estrai_entita)
-    df['Sentiment_Direzione'] = df['testo_completo'].apply(classifica_sentiment_provvedimento)
 
     # Sanitizza NaN nelle colonne testo prima di qualsiasi operazione stringa
     df['titolo'] = df['titolo'].fillna('') if 'titolo' in df.columns else df.get('titolo', '')
@@ -606,25 +548,10 @@ def processa_dataframe(df: pd.DataFrame, fonte_nome: str) -> pd.DataFrame:
     # TF-IDF fittato sull'intero batch, non documento per documento
     df['Parole_Chiave'] = estrai_keywords_corpus(df['testo_completo'].tolist())
 
-    # Deduplica semantica APPLICATA (non solo annotata): tiene un solo
-    # rappresentante per cluster (is_primary), così i near-duplicate non entrano
-    # nel processed layer. Il layer raw resta append-only e intatto.
-    df = deduplica_dataframe(df)
-    n_prima = len(df)
-    df = (
-        df[df['is_primary']]
-        .drop(columns=['is_primary', 'cluster_id'])
-        .reset_index(drop=True)
-    )
-    rimossi = n_prima - len(df)
-    if rimossi:
-        logger.info("Deduplica semantica %s: rimossi %d near-duplicate", fonte_nome, rimossi)
-
     # Rilevamento temi IBRIDO (lessicale esatto + semantico via embedding),
     # calcolato una volta qui e PERSISTITO nel CSV, così la dashboard non
     # ricalcola nulla a runtime. 'temi_dettaglio' conserva metodo/score/seme di
     # ogni match: la classificazione resta ispezionabile (regola CLAUDE.md).
-    # Calcolato sui soli rappresentanti primari (post-dedup), non sugli scarti.
     try:
         temi = carica_temi()
         matches = rileva_temi_batch(df['testo_completo'].tolist(), temi, get_embedding_model())
@@ -639,6 +566,12 @@ def processa_dataframe(df: pd.DataFrame, fonte_nome: str) -> pd.DataFrame:
         df['temi_rilevati'] = ''
         df['temi_dettaglio'] = ''
 
+    # A regole: dipende dai temi, quindi va dopo. Il motivo resta nel CSV.
+    allarme = [valuta_allarme(str(t), x, m)
+               for t, x, m in zip(df['titolo'], df['testo_completo'], df['temi_rilevati'])]
+    df['livello_allarme'] = [a[0] for a in allarme]
+    df['allarme_motivo'] = [a[1] for a in allarme]
+
     logger.info("Completata analisi %s", fonte_nome)
     return df
 
@@ -650,15 +583,15 @@ def main() -> None:
     os.makedirs(cartella_processed, exist_ok=True)
 
     fonti = [
-        {'nome': 'Garante Privacy GPDP', 'file_raw': 'gpdp_sample.csv',       'file_processed': 'gpdp_analyzed.csv'},
+        {'nome': 'Garante Privacy GPDP', 'file_raw': 'gpdp_sample.csv',       'file_processed': 'gpdp_analyzed.csv', 'area': 'Italia'},
         {'nome': 'ONG RSS',              'file_raw': 'ong_sample.csv',         'file_processed': 'ong_analyzed.csv'},
         {'nome': 'GNews',                'file_raw': 'gnews_sample.csv',       'file_processed': 'gnews_analyzed.csv'},
-        {'nome': 'RSS Unione Europea',   'file_raw': 'rss_eu_sample.csv',      'file_processed': 'rss_eu_analyzed.csv'},
-        {'nome': 'AGCOM',                'file_raw': 'agcom_sample.csv',       'file_processed': 'agcom_analyzed.csv'},
+        {'nome': 'RSS Unione Europea',   'file_raw': 'rss_eu_sample.csv',      'file_processed': 'rss_eu_analyzed.csv', 'area': 'Europa'},
+        {'nome': 'AGCOM',                'file_raw': 'agcom_sample.csv',       'file_processed': 'agcom_analyzed.csv', 'area': 'Italia'},
         {'nome': 'Tech News Italia',     'file_raw': 'tech_news_sample.csv',   'file_processed': 'tech_news_analyzed.csv'},
-        {'nome': 'Parlamento Europeo',   'file_raw': 'eu_parl_sample.csv',     'file_processed': 'eu_parl_analyzed.csv'},
+        {'nome': 'Parlamento Europeo',   'file_raw': 'eu_parl_sample.csv',     'file_processed': 'eu_parl_analyzed.csv', 'area': 'Europa'},
         {'nome': 'Gazzetta Ufficiale',   'file_raw': 'gazzetta_ufficiale_sample.csv', 'file_processed': 'gazzetta_ufficiale_analyzed.csv'},
-        {'nome': 'CJEU',                 'file_raw': 'cjeu_sample.csv',        'file_processed': 'cjeu_analyzed.csv'},
+        {'nome': 'CJEU',                 'file_raw': 'cjeu_sample.csv',        'file_processed': 'cjeu_analyzed.csv', 'area': 'Europa'},
         {'nome': 'Blog/Newsletter',      'file_raw': 'feeds_sample.csv',       'file_processed': 'feeds_analyzed.csv'},
     ]
 
@@ -677,22 +610,19 @@ def main() -> None:
             logger.warning("Salto %s: manca colonna testo_completo", fonte['nome'])
             continue
 
-        df_processato = processa_dataframe(df, fonte['nome'])
+        if fonte['file_raw'] == 'gpdp_sample.csv':
+            # Le righe storiche hanno la data di raccolta al posto di quella vera.
+            df['data_pubblicazione'] = [estrai_data_pubblicazione(str(t), str(x))
+                                        for t, x in zip(df['titolo'], df['testo_completo'])]
+
+        df_processato = processa_dataframe(df, fonte['nome'], fonte.get('area'))
 
         for ents in df_processato['Entita_Coinvolte']:
             if isinstance(ents, list):
                 all_entities.extend(ents)
 
-        # Rigenerazione completa dal raw, non merge incrementale col CSV esistente:
-        # la deduplicazione semantica sceglie il rappresentante "primario" di ogni
-        # cluster in base all'INTERO corpus raw corrente, e quella scelta può
-        # cambiare da un run all'altro (nuovi articoli si aggiungono ai cluster).
-        # Un merge per 'titolo' con keep='last' non rimuove mai il vecchio primario
-        # quando ne subentra uno nuovo: i due finivano per convivere nel CSV
-        # processato, vanificando la deduplica, e i campi NLP delle righe non più
-        # primarie restavano congelati ai valori di quando lo erano state l'ultima
-        # volta. Il layer raw è append-only e mai troncato, quindi rigenerare da
-        # zero non perde nulla: è solo la cache derivata a essere ricalcolata.
+        # Rigenerazione completa dal raw (append-only): il CSV processato è solo
+        # una cache derivata, quindi regole e temi nuovi valgono per tutto lo storico.
         df_finale = df_processato
 
         df_finale.to_csv(percorso_processed, index=False)

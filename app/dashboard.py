@@ -176,7 +176,7 @@ with tab_home:
 
     # === SISTEMA HUMAN-IN-THE-LOOP ===
     with strumenti_operatore('home'):
-        with st.expander("Strumenti operatore · Correggi classificazione (active learning)"):
+        with st.expander("Strumenti operatore · Correggi classificazione"):
             col_filtro_gold1, col_filtro_gold2 = st.columns(2)
             with col_filtro_gold1:
                 fonte_filtro = st.selectbox("Filtra per fonte:",
@@ -189,13 +189,11 @@ with tab_home:
                 df_gold = df_gold[df_gold['fonte'] == fonte_filtro]
 
             CATEGORIE_GEOGRAFICHE = ["Italia", "Europa", "USA / Internazionale", "Asia", "Generico"]
-            ong_lista = list(PROFILI_ONG.keys())
 
             df_correzione = df_gold[['data', 'fonte', 'titolo', 'ambito_geografico', 'livello_allarme']].copy()
             df_correzione['errore_segnalato'] = False
             df_correzione['categoria_corretta'] = "Non modificato"
             df_correzione['livello_allarme_corretto'] = df_correzione['livello_allarme']
-            df_correzione['ong_collegata_corretta'] = ""
 
             df_modificato = st.data_editor(
                 df_correzione,
@@ -203,19 +201,16 @@ with tab_home:
                     "data": st.column_config.DateColumn("Data", disabled=True, format="DD/MM/YYYY"),
                     "fonte": st.column_config.TextColumn("Fonte", disabled=True),
                     "titolo": st.column_config.TextColumn("Titolo", disabled=True, width="large"),
-                    "ambito_geografico": st.column_config.TextColumn("Classificazione AI", disabled=True),
+                    "ambito_geografico": st.column_config.TextColumn("Area", disabled=True),
                     "errore_segnalato": st.column_config.CheckboxColumn("Segnala errore"),
                     "categoria_corretta": st.column_config.SelectboxColumn("Categoria corretta",
                                                                            options=CATEGORIE_GEOGRAFICHE),
-                    "livello_allarme": st.column_config.NumberColumn("Livello AI", disabled=True,
-                                                                     min_value=1, max_value=5),
+                    "livello_allarme": st.column_config.NumberColumn("Allarme", disabled=True,
+                                                                     min_value=1, max_value=3),
                     "livello_allarme_corretto": st.column_config.NumberColumn(
-                        "Livello allarme reale",
-                        help="Modifica per assegnare l'importanza vera di questa notizia. 1 = Bassa, 5 = Molto Alta",
-                        min_value=1, max_value=5, step=1),
-                    "ong_collegata_corretta": st.column_config.SelectboxColumn(
-                        "ONG associata", options=ong_lista,
-                        help="Assegna manualmente quale ONG è citata in questa notizia"),
+                        "Allarme corretto",
+                        help="1 = ordinario, 2 = da seguire, 3 = alto",
+                        min_value=1, max_value=3, step=1),
                 },
                 hide_index=True, width='stretch',
                 disabled=["data", "fonte", "titolo", "ambito_geografico"],
@@ -229,8 +224,9 @@ with tab_home:
                     modifiche['tipo_correzione'] = "classificazione"
                     # Append allineato allo schema canonico (utils/feedback_schema.py)
                     append_correzioni(modifiche, dati.PERCORSO_FEEDBACK)
-                    st.success(f"Salvate {len(modifiche)} correzioni. Saranno usate per il prossimo "
-                               "fine-tuning del modello.")
+                    carica_dati_unificati.clear()
+                    st.success(f"Salvate {len(modifiche)} correzioni: valgono dal prossimo aggiornamento "
+                               "della pagina e prevalgono sulle regole automatiche.")
                 else:
                     st.info("Nessuna modifica selezionata per il salvataggio.")
 
