@@ -19,8 +19,9 @@ import pandas as pd
 
 _ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 sys.path[:0] = [_ROOT, os.path.join(_ROOT, 'nlp')]
-from nlp.text_analysis import NON_ONG, get_embedding_model
+from nlp.deduplication import get_embedding_model
 from nlp.theme_matching import TEMA_GENERALE, TEMI_TRASVERSALI, carica_temi, rileva_temi_batch, serializza
+from scrapers.scraper_ong import NON_ONG
 from utils.logger_config import setup_logger
 
 logger = setup_logger(__name__)

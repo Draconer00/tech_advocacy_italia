@@ -32,6 +32,7 @@ import viste as V  # noqa: E402
 from scrapers.scraper_ong import PROFILI_ONG  # noqa: E402
 from utils.feedback_schema import append_correzioni  # noqa: E402
 from utils.ong_profile import carica_profilo_keywords_ong, salva_profilo_keywords_ong  # noqa: E402
+from utils.legami_ricerca import carica_revisioni, salva_revisioni  # noqa: E402
 from utils.ong_manual_entries import salva_documento_manuale  # noqa: E402
 from nlp.theme_matching import STATI as STATI_TEMA, SOGLIA_SOTTOTEMA, salva_registro_temi  # noqa: E402
 
@@ -90,9 +91,29 @@ def _column_config(formati: dict, etichette: dict) -> dict:
             cfg[nome] = st.column_config.DatetimeColumn(nome, format="DD/MM/YYYY HH:mm")
         elif f == 'pct':
             cfg[nome] = st.column_config.ProgressColumn(nome, format="%.0f%%", min_value=0, max_value=1)
+        elif f == 'link':
+            cfg[nome] = st.column_config.LinkColumn(nome, display_text="Apri")
     if 'Titolo' in etichette.values():
         cfg.setdefault('Titolo', st.column_config.TextColumn('Titolo', width="large"))
     return cfg
+
+
+_mappa_ricerca = st.components.v2.component(
+    "mappa_ricerca",
+    js=tema.mappa_ricerca_js() + """
+export default function({data, parentElement, setTriggerValue}) {
+  return mappaRicerca(parentElement, data, azione => setTriggerValue('azione', azione));
+}""")
+
+
+def _registra_revisione() -> None:
+    """Salva l'azione fatta sulla mappa; se i dati non tornano non scrive nulla e lo dice."""
+    azione = st.session_state["mappa_ricerca"].get("azione")
+    if not azione:
+        return
+    righe = dati.righe_revisione(dati.applica_revisioni(carica_ricerca(), carica_revisioni()), dict(azione))
+    salva_revisioni(righe)
+    st.session_state["mappa_esito"] = "Legame aggiornato" if righe else "Modifica non valida: nulla è stato salvato"
 
 
 def rendi(blocchi: list) -> None:
@@ -120,6 +141,9 @@ def rendi(blocchi: list) -> None:
                          column_config=_column_config(b.formati, b.etichette))
         elif isinstance(b, V.Grafo):
             components.html(b.html, height=b.altezza)
+        elif isinstance(b, V.MappaRicerca):
+            _mappa_ricerca(data={**b.dati, 'css': tema.mappa_ricerca_css()}, key="mappa_ricerca",
+                           on_azione_change=_registra_revisione)
         elif isinstance(b, V.Selettore):
             if b.opzioni:
                 scelta = st.selectbox(b.etichetta, options=list(b.opzioni), key=b.chiave)
@@ -279,23 +303,36 @@ with tab_ong:
 # ==========================================
 # RICERCA (ARTICOLI SCIENTIFICI)
 # ==========================================
-with tab_ricerca:
-    rendi([V.testata_ricerca()])
-    df_ricerca = carica_ricerca()
-    if df_ricerca.empty:
-        st.info("Nessun articolo raccolto: esegui scrapers/scraper_ricerca.py e nlp/ricerca.py.")
-    else:
+@st.fragment
+def scheda_ricerca():
+    """Frammento: una modifica alla mappa ricarica solo questa scheda."""
+    # Chiavi dei pannelli stabili anche quando si ricarica solo il frammento.
+    prima, _contatore_pannelli[0] = _contatore_pannelli[0], 1000
+    try:
+        rendi([V.testata_ricerca()])
+        grezzi = carica_ricerca()
+        if grezzi.empty:
+            st.info("Nessun articolo raccolto: esegui scrapers/scraper_ricerca.py e nlp/ricerca.py.")
+            return
+        if esito := st.session_state.pop('mappa_esito', None):
+            st.toast(esito)
+        df = dati.applica_revisioni(grezzi, carica_revisioni())
         with filtri_pannello():
             c1, c2 = st.columns(2)
-            temi_ricerca = c1.multiselect("Temi", sorted({t for x in df_ricerca['temi'] for t in x.split('|') if t}),
-                                          placeholder="Tutti", key="ricerca_temi")
-            ong_ricerca = c2.multiselect("ONG collegate",
-                                         sorted({x['ong'] for c in df_ricerca['ong_collegate'] for x in c}),
-                                         placeholder="Tutte", key="ricerca_ong")
-            testo_ricerca = c1.text_input("Cerca nel titolo o nel riassunto", key="ricerca_testo")
-            solo_collegati = c2.toggle("Solo articoli collegati a un'ONG", value=True, key="ricerca_collegati")
-        rendi(V.vista_ricerca(dati.filtra_ricerca(df_ricerca, temi_ricerca, ong_ricerca, solo_collegati,
-                                                  testo_ricerca)))
+            temi = c1.multiselect("Temi", sorted({t for x in df['temi'] for t in x.split('|') if t}),
+                                  placeholder="Tutti", key="ricerca_temi")
+            ong = c2.multiselect("ONG", sorted({v['ong'] for c in df['ong_collegate'] for v in c}),
+                                 placeholder="Tutte", key="ricerca_ong")
+            testo = c1.text_input("Cerca nel titolo o nel riassunto", key="ricerca_testo")
+            n = c2.slider("Articoli nella mappa", 4, 24, V.ARTICOLI_MAPPA, key="ricerca_n")
+            senza = c2.toggle("Includi articoli senza legami", key="ricerca_senza")
+        rendi(V.vista_ricerca(dati.filtra_ricerca(df, temi, ong, not senza, testo), n, ong))
+    finally:
+        _contatore_pannelli[0] = prima
+
+
+with tab_ricerca:
+    scheda_ricerca()
 
 # ==========================================
 # 3. GEOGRAFIA (tutte le fonti)

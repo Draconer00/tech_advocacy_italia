@@ -41,6 +41,7 @@ if _ROOT not in sys.path:
 
 from utils.logger_config import setup_logger
 from scrapers.scraper_gpdp import estrai_data_pubblicazione
+from scrapers.scraper_ong import NON_ONG
 from nlp.deduplication import deduplica_dataframe, get_embedding_model
 from nlp.allarme import valuta_urgenza
 from nlp.rilevanza import motivo_scarto
@@ -48,8 +49,6 @@ from nlp.theme_matching import carica_temi, rileva_temi_batch, serializza
 
 logger = setup_logger(__name__)
 
-# Nel feed delle ONG ci sono anche un'istituzione e un monitoraggio normativo.
-NON_ONG = {'Istituzione Europea', 'Monitoraggio Normativo'}
 
 # ==============================================
 # LAZY LOADING MODELLI PESANTI

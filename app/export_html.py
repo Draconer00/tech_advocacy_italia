@@ -36,6 +36,7 @@ import tema  # noqa: E402
 import viste as V  # noqa: E402
 from nlp.allarme import SOGLIA_RILEVANTE  # noqa: E402
 from scrapers.scraper_ong import PROFILI_ONG  # noqa: E402
+from utils.legami_ricerca import carica_revisioni  # noqa: E402
 from utils.ong_profile import carica_profilo_keywords_ong  # noqa: E402
 
 CARTELLA_EXPORT = os.path.join(dati.CARTELLA_ROOT, 'export')
@@ -142,6 +143,8 @@ class Renderer:
         if isinstance(b, V.Grafo):
             return (f'<iframe class="grafo" title="Grafo delle relazioni" style="height:{b.altezza}px" '
                     f'data-srcdoc="{html.escape(b.html, quote=True)}"></iframe>')
+        if isinstance(b, V.MappaRicerca):
+            return tema.mappa_ricerca_statica(b.dati)
         if isinstance(b, V.Selettore):
             self.n_selettori += 1
             sid = f'sel{self.n_selettori}'
@@ -177,9 +180,9 @@ def costruisci_schede(stamp: str) -> dict[str, list]:
 
     # Ricerca
     df_ricerca = dati.carica_ricerca()
-    schede['ricerca'] = [V.testata_ricerca()] + (
-        [V.filtri_attivi([('Articoli', "solo quelli collegati a un'ONG")])]
-        + V.vista_ricerca(dati.filtra_ricerca(df_ricerca)) if not df_ricerca.empty else V.vista_ricerca(df_ricerca))
+    if not df_ricerca.empty:
+        df_ricerca = dati.filtra_ricerca(dati.applica_revisioni(df_ricerca, carica_revisioni()))
+    schede['ricerca'] = [V.testata_ricerca()] + V.vista_ricerca(df_ricerca)
 
     # 3. Geografia
     ordine_tipi = df_master['tipo'].value_counts().index.tolist()

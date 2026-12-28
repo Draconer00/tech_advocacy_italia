@@ -116,6 +116,8 @@ python nlp/ricerca.py
 
 Run it afterwards: it tags the papers and links them to the NGO documents just analysed. Output: `ricerca_articoli.csv`. The similarity threshold (`SOGLIA`) was chosen by reading the links on 290 papers, not on labels.
 
+In the **Ricerca e ONG** tab, click a link to confirm, remove or move it, or drag from one dot to another to create one. Decisions are saved in `data/utils/legami_ricerca.csv` (append-only: the last row for a paper–NGO pair wins) and survive new runs; commit the file to keep them. Edits never change which papers are in the map.
+
 ---
 
 ## Step 3 — Dashboard

@@ -72,6 +72,12 @@ class Grafo:
 
 
 @dataclass
+class MappaRicerca:
+    """Mappa ONG-articoli (app/mappa_ricerca.js): modificabile in dashboard, sola lettura nell'export."""
+    dati: dict
+
+
+@dataclass
 class Selettore:
     """Scelta di un gruppo fra molti: st.selectbox in dashboard, <select> nell'export."""
     etichetta: str
@@ -183,40 +189,61 @@ def vista_ong(df_ong_unif: pd.DataFrame, n_organizzazioni: int) -> list:
     ]
 
 
-# --- RICERCA -------------------------------------------------------------------
-MAX_ARTICOLI = 40
+# --- RICERCA E ONG -------------------------------------------------------------
+ARTICOLI_MAPPA = 12
 
 
 def testata_ricerca() -> Html:
     return Html(tema.rd(
-        tema.sec_head('Ricerca', 'Studi sui diritti digitali',
-                      'Articoli scientifici recenti e il loro legame con il lavoro delle ONG monitorate.')
-        + tema.callout('<strong>Nomina</strong>: la ricerca di OpenAlex trova il nome dell\'ONG nel testo completo; '
-                       'la frase non è verificata. <strong>Affine</strong>: tema in comune e contenuto simile a un '
-                       'documento dell\'ONG; è una stima automatica, non un rapporto tra gli autori e l\'ONG.')))
+        tema.sec_head('Ricerca e ONG', 'Dalla ricerca al lavoro delle ONG',
+                      'Una nostra proposta per avvicinare gli studi sui diritti digitali alle organizzazioni che se ne '
+                      'occupano: quali articoli potrebbero servire a quali ONG.')
+        + tema.callout('<strong>I legami sono proposte del radar</strong>, non rapporti dichiarati dagli autori o dalle '
+                       'ONG. <strong>Nominata</strong>: OpenAlex trova il nome dell\'ONG nel testo completo (frase non '
+                       'verificata). <strong>Affine</strong>: tema in comune e contenuto simile a un documento '
+                       'dell\'ONG, da 0,65 a 1. <strong>Scelta da noi</strong>: legame aggiunto a mano.')))
 
 
-def vista_ricerca(df: pd.DataFrame) -> list:
+def _data_breve(v) -> str:
+    d = pd.to_datetime(v, errors='coerce')
+    return '' if pd.isna(d) else f'{d:%d/%m/%Y}'
+
+
+def vista_ricerca(df: pd.DataFrame, n_mappa: int = ARTICOLI_MAPPA, ong=()) -> list:
     if df.empty:
         return [Html(tema.rd(tema.vuoto('Nessun articolo con i filtri correnti.')))]
-    citano = df['ong_collegate'].map(lambda c: any(x['motivo'] == 'cita' for x in c))
-    per_ong = {m: pd.Series([x['ong'] for c in df['ong_collegate'] for x in c if x['motivo'] == m],
-                            dtype=str).value_counts() for m in ('cita', 'affine')}
-    mostrati = df.head(MAX_ARTICOLI)
-    schede = f'<div class="docs docs-1">{"".join(tema.articolo_card(r) for r in mostrati.to_dict("records"))}</div>'
+    mappa, altri = dati.scegli_per_mappa(df, n_mappa, ong)
+    legami = [v for c in df['ong_collegate'] for v in c]
+    stati = pd.Series([v['stato'] for v in legami], dtype=str).value_counts()
+    articoli = [{'url': r['url'], 'titolo': r['titolo'], 'rivista': r['rivista'], 'autori': r['autori'],
+                 'data': _data_breve(r['data_pubblicazione']), 'riassunto': r['testo_completo'],
+                 'temi': r['temi'].replace('|', ', '), 'legami': r['ong_collegate']} for r in mappa.to_dict('records')]
+    righe = [{'ONG': v['ong'], 'Titolo': r['titolo'], 'Articolo': r['url'],
+              'Motivo': (dati.motivo_legame(v) or 'scelta da noi').capitalize(),
+              'Somiglianza': v['affine']['somiglianza'] if v['affine'] else None,
+              'Stato': 'Confermato' if v['stato'] else 'Proposta',
+              'Documento dell\'ONG': v['affine']['titolo'] if v['affine'] else '',
+              'Rivista': r['rivista'], 'Data': r['data_pubblicazione']}
+             for r in altri.to_dict('records') for v in r['ong_collegate']
+             if v['stato'] != 'rimosso' and (not ong or v['ong'] in ong)]
+    tabella = pd.DataFrame(righe)
+    if righe:
+        tabella['Data'] = pd.to_datetime(tabella['Data'], errors='coerce')
+        tabella = tabella.sort_values(['Stato', 'Somiglianza'], ascending=[True, False], kind='stable')
     return [
-        Html(tema.rd(tema.kpi_row([(fmt_int(len(df)), 'articoli'), (fmt_int(citano.sum()), 'nominano un\'ONG'),
-                                   (fmt_int(df['ong_collegate'].map(bool).sum()), 'collegati a un\'ONG')]))),
-        Colonne([
-            [Pannello('ONG nominate negli articoli', [Html(tema.rd(tema.hbars(per_ong['cita'], 'ong')))])],
-            [Pannello('ONG con documenti affini', [Html(tema.rd(tema.hbars(per_ong['affine'], 'ong')))])],
-        ]),
-        Pannello('Articoli', [Html(tema.rd(schede))],
-                 sottotitolo=f'I {len(mostrati)} più recenti su {fmt_int(len(df))}. Titoli e riassunti sono nella '
-                             'lingua originale.',
+        Html(tema.rd(tema.kpi_row([(fmt_int(len(df)), 'articoli'), (fmt_int(stati.get('', 0)), 'legami proposti'),
+                                   (fmt_int(stati.get('confermato', 0)), 'confermati da noi'),
+                                   (fmt_int(stati.get('rimosso', 0)), 'tolti da noi')]))),
+        Pannello('Mappa', [MappaRicerca({'ong': dati.ONG_COLLEGABILI, 'articoli': articoli})],
+                 sottotitolo=f'I {len(mappa)} articoli più rilevanti: prima quelli che nominano un\'ONG e sono anche '
+                             'affini a un suo documento, poi i più affini.'),
+        Pannello('Altre associazioni',
+                 [Tabella(tabella, formati={'Data': 'data', 'Articolo': 'link'}) if righe
+                  else Html(tema.rd(tema.vuoto('Nessun\'altra associazione con i filtri correnti.')))],
+                 sottotitolo=f'{fmt_int(len(righe))} legami con articoli che non sono nella mappa.',
                  nota='Fonte: <a href="https://openalex.org" target="_blank" rel="noopener">OpenAlex</a>. Solo riviste '
-                      'riconosciute, scienze sociali e diritto, con riassunto disponibile. Uno studio pubblicato non è '
-                      'per questo una prova conclusiva.'),
+                      'riconosciute, scienze sociali e diritto, con riassunto disponibile. Titoli nella lingua originale. '
+                      'Uno studio pubblicato non è per questo una prova conclusiva.'),
     ]
 
 

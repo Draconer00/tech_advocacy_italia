@@ -47,6 +47,7 @@ tech_advocacy_italia/
 │   ├── dashboard.py           ← Streamlit interactive dashboard (9 tabs) + operator tools
 │   ├── export_html.py         ← static HTML export of the dashboard (for beta testers)
 │   ├── viste.py               ← tab content as target-neutral blocks, shared by dashboard and export
+│   ├── mappa_ricerca.js/.css  ← interactive NGO–paper map, shared by dashboard (editable) and export (read-only)
 │   ├── grafici.py             ← Plotly figures and vis-network graph
 │   ├── dati.py                ← data loading and preparation (no Streamlit dependency)
 │   └── tema.py                ← design system: colour tokens, fonts, CSS, Plotly template
@@ -84,7 +85,7 @@ EUR-Lex            →  eurlex_sample.csv              │
 Italian bills      →  senato_sample.csv              │
 Blogs/newsletters  →  feeds_sample.csv              ─┘  (config-driven, data/utils/feeds.csv)
 
-OpenAlex papers    →  ricerca_sample.csv → ricerca.py → ricerca_articoli.csv → dashboard tab Ricerca (kept apart from the news)
+OpenAlex papers    →  ricerca_sample.csv → ricerca.py → ricerca_articoli.csv → dashboard tab Ricerca e ONG (kept apart from the news)
 
 # planned: GDPRhub → gdpr_fines_sample.csv (structured sanctions layer, under development)
 ```
@@ -163,7 +164,7 @@ The Streamlit dashboard provides seven analytical views plus a methodology tab. 
 |-----|-------------|
 | Panoramica | Rolling overview across **all** processed sources with urgency-coded document feed, correction interface, filters by source category (see below), source, geography, urgency and time window, and a per-source raw-feed preview (titles from `data/raw/*_sample.csv`, shown even for sources not yet processed by the NLP pipeline) |
 | Campagne ONG | Aggregated feed from all monitored civil society organisations, plus a form to manually add NGO documents (statements, testimony) that aren't published via RSS |
-| Ricerca | Recent papers with abstract, themes and linked NGOs. Two kinds of link, always labeled: the full text **names** the NGO (OpenAlex search, sentence not verified), or the paper is **similar** to one of its documents (a shared specific theme and embedding similarity ≥ 0.65, an automatic estimate). No urgency score |
+| Ricerca e ONG | **Our proposal** for bringing research to the work of the NGOs. An interactive map links the monitored NGOs to the most relevant papers (12 by default); a table below lists all the other links. The radar proposes a link when the full text **names** the NGO (OpenAlex search, sentence not verified) or the paper is **similar** to one of its documents (a shared specific theme and embedding similarity ≥ 0.65); papers with both come first. Each link can be confirmed, removed, moved to another NGO or drawn by hand; decisions are appended to `data/utils/legami_ricerca.csv` together with what the radar had proposed |
 | Geografia | Geographic scope of every document across all sources, by content type and collection channel, with the full document list |
 | Network temi | Force-directed graph: NGOs → focus topics → recent documents, with an editable curated keyword profile per NGO to improve topic matching |
 | Posizionamento | 2D Cartesian map: Italy↔Global (X) × Technical↔Legal (Y) |

@@ -12,6 +12,8 @@ from scrapers.comune import data_voce, documento, salva, scarica_feed
 # focus tematico usati per l'entity linking e il grafo "Network Temi" nella
 # dashboard. Registro pubblico e trasparente: chiunque può proporre modifiche
 # o l'aggiunta di una nuova organizzazione via PR.
+# Nel feed delle ONG ci sono anche un'istituzione e un monitoraggio normativo.
+NON_ONG = {'Istituzione Europea', 'Monitoraggio Normativo'}
 PROFILI_ONG = {
     "Privacy Network": {
         "tipo_organizzazione": "Associazione Advocacy",

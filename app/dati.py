@@ -24,8 +24,9 @@ CARTELLA_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 if CARTELLA_ROOT not in sys.path:
     sys.path.insert(0, CARTELLA_ROOT)
 
-from scrapers.scraper_ong import PROFILI_ONG  # noqa: E402
+from scrapers.scraper_ong import NON_ONG, PROFILI_ONG  # noqa: E402
 from utils.feedback_schema import load_feedback  # noqa: E402
+from utils.legami_ricerca import STATI as STATI_LEGAME  # noqa: E402
 from utils.ong_manual_entries import carica_documenti_manuali  # noqa: E402
 from nlp.allarme import SOGLIA_IMPORTANTE  # noqa: E402
 from nlp.theme_matching import TEMA_GENERALE, TEMI_TRASVERSALI, carica_temi as carica_temi_registro, carica_registro_temi  # noqa: E402
@@ -285,6 +286,77 @@ def carica_ricerca() -> pd.DataFrame:
     df = df[df['motivo_scarto'] == '']
     df = df.assign(ong_collegate=df['ong_collegate'].map(json.loads), temi=df['temi_rilevati'])
     return df.sort_values('data_pubblicazione', ascending=False).reset_index(drop=True)
+
+
+# Le istituzioni monitorate insieme alle ONG non sono destinatarie di un legame.
+ONG_COLLEGABILI = sorted(n for n, p in PROFILI_ONG.items() if p['tipo_organizzazione'] not in NON_ONG
+                         and not p['tipo_organizzazione'].startswith('Istituzione'))
+
+
+def applica_revisioni(df: pd.DataFrame, revisioni: dict[tuple[str, str], str]) -> pd.DataFrame:
+    """Un legame per coppia articolo-ONG, con i motivi del radar e lo stato deciso a mano:
+    '' (proposta), 'confermato' o 'rimosso'. I rimossi restano, per poterli ripristinare."""
+    manuali: dict[str, list[str]] = {}
+    for (url, ong), stato in revisioni.items():
+        if stato == 'confermato':
+            manuali.setdefault(url, []).append(ong)
+
+    def legami(url: str, proposte: list[dict]) -> list[dict]:
+        per_ong: dict[str, dict] = {}
+        for p in proposte:
+            v = per_ong.setdefault(p['ong'], {'ong': p['ong'], 'cita': False, 'affine': None})
+            if p['motivo'] == 'cita':
+                v['cita'] = True
+            else:
+                v['affine'] = {k: p[k] for k in ('titolo', 'url', 'tema', 'somiglianza')}
+        for ong in manuali.get(url, []):
+            per_ong.setdefault(ong, {'ong': ong, 'cita': False, 'affine': None})
+        return [{**v, 'stato': revisioni.get((url, o), '')} for o, v in per_ong.items()]
+
+    return df.assign(ong_collegate=[legami(u, c) for u, c in zip(df['url'], df['ong_collegate'])])
+
+
+def forza_legame(v: dict) -> float:
+    """Quanto è sostenuta la proposta del radar: chi ha entrambi i riscontri (nominata e
+    affine) viene prima, poi conta la somiglianza. Non dipende dalle revisioni, così la
+    mappa non cambia articoli mentre la si corregge."""
+    return v['affine']['somiglianza'] + v['cita'] if v['affine'] else 0.0
+
+
+def scegli_per_mappa(df: pd.DataFrame, n: int, ong=()) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(articoli della mappa, tutti gli altri). Nella mappa gli articoli sono raggruppati
+    per ONG principale, per incrociare meno linee."""
+    def migliore(legami):
+        return max(((forza_legame(v), v['ong']) for v in legami if not ong or v['ong'] in ong), default=(0.0, ''))
+    scelte = df['ong_collegate'].map(migliore)
+    ordinati = df.assign(_forza=scelte.str[0], _ong=scelte.str[1]).sort_values(
+        ['_forza', 'data_pubblicazione'], ascending=False, kind='stable')
+    mappa, altri = ordinati.head(n), ordinati.iloc[n:]
+    posto = {o: i for i, o in enumerate(mappa['_ong'].drop_duplicates())}
+    mappa = mappa.sort_values('_ong', key=lambda s: s.map(posto), kind='stable')
+    return mappa.drop(columns=['_forza', '_ong']), altri.drop(columns=['_forza', '_ong'])
+
+
+def righe_revisione(df: pd.DataFrame, azione: dict) -> list[dict]:
+    """Traduce un'azione della mappa in righe del registro; [] se i dati non tornano.
+    azione: {url, ong, stato, verso?}; `verso` sposta il legame su un'altra ONG."""
+    trovati = df[df['url'] == azione.get('url')]
+    coppie = [(azione.get('ong'), azione.get('stato'))]
+    if azione.get('verso'):
+        coppie = [(azione.get('ong'), 'rimosso'), (azione['verso'], 'confermato')]
+    if trovati.empty or any(s not in STATI_LEGAME for _, s in coppie):
+        return []
+    r = trovati.iloc[0]
+    attuali = {v['ong']: v for v in r['ong_collegate']}
+    if any(o not in attuali and o not in ONG_COLLEGABILI for o, _ in coppie):
+        return []
+    return [{'url': r['url'], 'titolo': r['titolo'], 'ong': o, 'stato': s,
+             'proposta': motivo_legame(attuali[o]) if o in attuali else ''} for o, s in coppie]
+
+
+def motivo_legame(v: dict) -> str:
+    return ('nominata e affine' if v['cita'] and v['affine'] else 'nominata' if v['cita']
+            else 'affine' if v['affine'] else '')
 
 
 def filtra_ricerca(df: pd.DataFrame, temi=(), ong=(), solo_collegati: bool = True, testo: str = '') -> pd.DataFrame:
