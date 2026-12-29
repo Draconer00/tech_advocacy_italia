@@ -7,6 +7,7 @@ import pytest
 
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent.parent / "app")]
 import dati
+from utils.feedback_schema import append_correzioni
 from nlp.allarme import importo_sanzione, valuta_urgenza
 from nlp.rilevanza import motivo_scarto
 
@@ -85,12 +86,12 @@ def test_le_correzioni_prevalgono(monkeypatch, tmp_path):
     monkeypatch.setattr(dati, "load_feedback", lambda p: fb)
     monkeypatch.setattr(dati, "PERCORSO_ETICHETTE", str(et))
     df = pd.DataFrame({"titolo": ["A", "B", "C"], "url": ["a", "b", "c"], "livello_allarme": [1, 2, 1],
-                       "temi": "", "allarme_motivo": ["", "x", ""], "ambito_geografico": ["Italia"] * 3})
+                       "temi_rilevati": "", "allarme_motivo": ["", "x", ""], "Ambito_Geografico": ["Italia"] * 3})
     out = dati._applica_correzioni(df)
     assert out["livello_allarme"].tolist() == [5, 2, 4]  # l'ultima correzione vince
     assert out["allarme_motivo"].tolist() == ["Corretto a mano", "x", "Valutato a mano"]
-    assert out["ambito_geografico"].tolist() == ["Italia", "Europa", "Italia"]
-    assert out["temi"].tolist() == ["", "", "Minori|Diritti Digitali"]
+    assert out["Ambito_Geografico"].tolist() == ["Italia", "Europa", "Italia"]
+    assert out["temi_rilevati"].tolist() == ["", "", "Minori|Diritti Digitali"]
 
 
 def test_etichette_a_mano_completate():
@@ -108,3 +109,50 @@ def test_un_voto_1_non_rimette_in_vista(tmp_path, monkeypatch):
     monkeypatch.setattr(dati, "PERCORSO_ETICHETTE", str(tmp_path / "et.csv"))
     monkeypatch.setattr(dati, "PERCORSO_VERIFICA", str(tmp_path / "manca.csv"))
     assert dati._leggi_processed("x")["url"].tolist() == ["b"]
+
+
+def test_una_correzione_arriva_a_tutte_le_sezioni(tmp_path, monkeypatch):
+    """Dal salvataggio nella tabella alle letture di ogni sezione, senza toccare il CSV."""
+    monkeypatch.setattr(dati, "CARTELLA_PROCESSED", str(tmp_path))
+    monkeypatch.setattr(dati, "PERCORSO_FEEDBACK", str(tmp_path / "fb.csv"))
+    monkeypatch.setattr(dati, "PERCORSO_ETICHETTE", str(tmp_path / "et.csv"))
+    monkeypatch.setattr(dati, "PERCORSO_VERIFICA", str(tmp_path / "manca.csv"))
+    monkeypatch.setattr(dati, "carica_documenti_manuali", pd.DataFrame)
+    vecchia = (pd.Timestamp.now() - pd.Timedelta(days=90)).strftime("%Y-%m-%d")
+    csv = tmp_path / "ong_analyzed.csv"
+    pd.DataFrame({"url": ["a", "b"], "titolo": ["Alfa", "Beta"], "nome_organizzazione": "AlgorithmWatch",
+                  "data_pubblicazione": vecchia, "testo_completo": "", "livello_allarme": 3, "allarme_motivo": "ONG",
+                  "temi_rilevati": "Lavoro", "Ambito_Geografico": "Europa", "motivo_scarto": ""}).to_csv(csv, index=False)
+    pd.DataFrame({"url": ["b"], "urgenza": [2], "temi": ["Minori"]}).to_csv(tmp_path / "et.csv", index=False)
+    prima = csv.read_bytes()
+
+    def notizie_rete():
+        G = dati.costruisci_grafo(dati.carica_dati_ong(), {}, {}, {})
+        return sorted(d["titolo"] for _, d in G.nodes(data=True) if d["group"] == "Notizia")
+    assert notizie_rete() == []
+
+    vista = dati.carica_dati_unificati()
+    tabella = vista[["data", "fonte", "titolo", "ambito_geografico", "livello_allarme"]].assign(
+        errore_segnalato=False, categoria_corretta="Non modificato", livello_allarme_corretto=vista["livello_allarme"])
+    assert dati.correzioni_da_salvare(tabella).empty
+    tabella["livello_allarme_corretto"] = 5  # nessuna spunta su "Segnala errore"
+    tabella.loc[tabella["titolo"] == "Alfa", "categoria_corretta"] = "Asia"
+    append_correzioni(dati.correzioni_da_salvare(tabella), dati.PERCORSO_FEEDBACK)
+
+    ong, unificati = dati.carica_dati_ong(), dati.carica_dati_unificati().sort_values("titolo")
+    assert notizie_rete() == ["Alfa", "Beta"]
+    assert unificati["livello_allarme"].tolist() == [5, 5]  # vince anche sul foglio di etichette
+    assert unificati["ambito_geografico"].tolist() == ["Asia", "Europa"]
+    assert dati.ong_come_unificato(ong)["livello_allarme"].tolist() == [5, 5]
+    assert ong["Ambito_Geografico"].tolist() == ["Asia", "Europa"]  # posizionamento
+    assert dati.carica_dati_per_analisi_temporale()["temi_rilevati"].tolist() == [
+        "Lavoro", "Minori|Diritti Digitali|Lavoro"]
+    assert csv.read_bytes() == prima
+
+
+@pytest.mark.parametrize("giorni_fa, urgenza, dentro", [
+    (29, 1, True), (31, 3, False), (31, 4, True), (179, 5, True), (181, 5, False), (None, 5, False)])
+def test_finestra_della_rete(giorni_fa, urgenza, dentro):
+    data = None if giorni_fa is None else (pd.Timestamp.now() - pd.Timedelta(days=giorni_fa)).date()
+    df = pd.DataFrame({"data_pubblicazione": [data], "livello_allarme": [urgenza]})
+    assert dati._in_finestra(df, dati.GIORNI_RETE, dati.GIORNI_RETE_URGENTI).tolist() == [dentro]

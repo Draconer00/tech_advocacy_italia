@@ -72,6 +72,16 @@ def posizioni_ong(df_ong: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     return dati.prepara_posizionamento(df_ong, salva=True)
 
 
+def ricarica(messaggio: str):
+    """Dopo un salvataggio rilegge i dati per tutte le sezioni e mostra la conferma."""
+    st.cache_data.clear()
+    st.session_state['msg_salvataggio'] = messaggio
+    st.rerun()
+
+
+if _msg := st.session_state.pop('msg_salvataggio', None):
+    st.toast(_msg)
+
 df_unificato = carica_dati_unificati()
 df_ong = carica_dati_ong()
 df_master = dati.prepara_master(df_unificato)
@@ -241,13 +251,13 @@ def pagina_home():
                 fonte_filtro = st.selectbox("Filtra per fonte:",
                                             options=["Tutte le fonti"] + list(df_unificato['fonte'].unique()))
             with col_filtro_gold2:
-                st.checkbox("Mostra solo notizie non ancora corrette", value=False)
+                solo_nuove = st.checkbox("Mostra solo notizie non ancora valutate a mano", value=False)
 
             df_gold = df_master.copy()
             if fonte_filtro != "Tutte le fonti":
                 df_gold = df_gold[df_gold['fonte'] == fonte_filtro]
-
-            CATEGORIE_GEOGRAFICHE = ["Italia", "Europa", "USA / Internazionale", "Asia", "Generico"]
+            if solo_nuove:
+                df_gold = df_gold[~df_gold['allarme_motivo'].isin([dati.VALUTATO, dati.CORRETTO])]
 
             df_correzione = df_gold[['data', 'fonte', 'titolo', 'ambito_geografico', 'livello_allarme']].copy()
             df_correzione['errore_segnalato'] = False
@@ -261,9 +271,10 @@ def pagina_home():
                     "fonte": st.column_config.TextColumn("Fonte", disabled=True),
                     "titolo": st.column_config.TextColumn("Titolo", disabled=True, width="large"),
                     "ambito_geografico": st.column_config.TextColumn("Area", disabled=True),
-                    "errore_segnalato": st.column_config.CheckboxColumn("Segnala errore"),
+                    "errore_segnalato": st.column_config.CheckboxColumn(
+                        "Segnala errore", help="Facoltativo: per salvare basta cambiare urgenza o area."),
                     "categoria_corretta": st.column_config.SelectboxColumn("Categoria corretta",
-                                                                           options=CATEGORIE_GEOGRAFICHE),
+                                                                           options=dati.AREE),
                     "livello_allarme": st.column_config.NumberColumn("Urgenza", disabled=True,
                                                                      min_value=1, max_value=5),
                     "livello_allarme_corretto": st.column_config.NumberColumn(
@@ -276,16 +287,14 @@ def pagina_home():
             )
 
             if st.button("Salva correzioni", type="primary"):
-                modifiche = df_modificato[df_modificato['errore_segnalato'] == True].copy()  # noqa: E712
+                modifiche = dati.correzioni_da_salvare(df_modificato)
                 if len(modifiche) > 0:
                     modifiche['timestamp_correzione'] = datetime.now().isoformat()
                     modifiche['utente'] = "Operatore"
                     modifiche['tipo_correzione'] = "classificazione"
                     # Append allineato allo schema canonico (utils/feedback_schema.py)
                     append_correzioni(modifiche, dati.PERCORSO_FEEDBACK)
-                    carica_dati_unificati.clear()
-                    st.success(f"Salvate {len(modifiche)} correzioni: valgono dal prossimo aggiornamento "
-                               "della pagina e prevalgono sulle regole automatiche.")
+                    ricarica(f"Correzioni salvate: {len(modifiche)}. Valgono in tutte le sezioni.")
                 else:
                     st.info("Nessuna modifica selezionata per il salvataggio.")
 
@@ -328,9 +337,7 @@ def pagina_ong():
                         st.error(f"Campi mancanti o non validi: {', '.join(errori_form)}")
                     else:
                         salva_documento_manuale(ong_form, titolo_form, testo_form, data_form, url_form)
-                        st.success(f"Documento aggiunto per '{ong_form}'.")
-                        carica_dati_ong.clear()
-                        st.rerun()
+                        ricarica(f"Documento aggiunto per {ong_form}.")
 
 
 # ==========================================
@@ -447,8 +454,7 @@ def pagina_network():
                             'tipo_correzione': "ong_collegata",
                         })
                         append_correzioni(modifiche_feedback, dati.PERCORSO_FEEDBACK)
-                        grafo_network.clear()
-                        st.success(f"Salvate {len(modifiche_network)} correzioni in training_data_feedback.csv.")
+                        ricarica(f"Associazioni corrette: {len(modifiche_network)}.")
                     else:
                         st.info("Nessuna modifica effettuata")
 

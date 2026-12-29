@@ -255,7 +255,7 @@ def testata_geo() -> Html:
         'Ambito geografico assegnato dalla pipeline NLP a ogni documento, per tipologia di contenuto e canale.')))
 
 
-AREE = ['Italia', 'Europa', 'USA / Internazionale', 'Asia']
+AREE = dati.AREE
 
 
 def vista_geo(df: pd.DataFrame, ordine_tipi: list[str]) -> list:
@@ -289,7 +289,8 @@ def testata_network() -> Html:
     return Html(tema.rd(
         tema.sec_head('Network',
                       'Ogni ONG è collegata ai temi del suo profilo e alle notizie che ha pubblicato negli ultimi '
-                      '30 giorni o con urgenza 4-5. Tocca un nome per seguirne i legami.')
+                      f'{dati.GIORNI_RETE} giorni, o negli ultimi 6 mesi se hanno urgenza 4-5. '
+                      'Tocca un nome per seguirne i legami.')
         + tema.legenda([dati.GRUPPI_GRAFO[k] for k in ('ONG', 'Tema', 'Notizia', 'NotiziaGenerale')])))
 
 
@@ -537,7 +538,8 @@ def vista_metodo(df_master: pd.DataFrame, stamp: str, statico: bool, scarti: pd.
         f'{fmt_int(len(scarti))} documenti raccolti non sono mostrati: '
         + ', '.join(f'{esc(m).lower()} ({fmt_int(n)})' for m, n in scarti['motivo_scarto'].value_counts().items())
         + '. Restano nell\'archivio e nell\'elenco qui sotto.',
-        'Le correzioni degli operatori vengono salvate in <code>training_data_feedback.csv</code> e prevalgono sulle regole.',
+        'Le correzioni degli operatori vengono salvate in <code>training_data_feedback.csv</code> '
+        'e, come le notizie valutate a mano, prevalgono sulle regole in tutte le sezioni.',
         'I titoli segnati come <em>Traduzione automatica</em> possono contenere errori: fa fede il titolo originale.',
     ]
     if statico:

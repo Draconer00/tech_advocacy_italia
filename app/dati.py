@@ -54,20 +54,21 @@ def _leggi_etichette() -> pd.DataFrame:
 
 def _leggi_processed(nome_file: str, scarti: bool = False) -> pd.DataFrame:
     """Un file processato senza i documenti scartati (nlp/rilevanza.py),
-    oppure solo quelli se `scarti`."""
+    oppure solo quelli se `scarti`. Tutte le sezioni leggono da qui, quindi le
+    valutazioni fatte a mano valgono ovunque; i CSV su disco non cambiano."""
     percorso = os.path.join(CARTELLA_PROCESSED, f'{nome_file}.csv')
     if not os.path.exists(percorso):
         return pd.DataFrame()
     df = pd.read_csv(percorso)
     if 'motivo_scarto' not in df.columns or 'url' not in df.columns:
-        return pd.DataFrame() if scarti else df
+        return pd.DataFrame() if scarti else _applica_correzioni(df)
     df['motivo_scarto'] = df['motivo_scarto'].astype(object)
     et = _leggi_etichette()
     a_mano = (et['urgenza'] == '1') & (et['temi'] == 'NESSUNO')
     # Un voto da 2 in su rimette in vista un documento nascosto; un 1 no.
     df.loc[df['url'].isin(et.loc[et['urgenza'] > '1', 'url']), 'motivo_scarto'] = None
     df.loc[df['url'].isin(et.loc[a_mano, 'url']), 'motivo_scarto'] = 'Scartato a mano'
-    return df[df['motivo_scarto'].notna() == scarti].reset_index(drop=True)
+    return _applica_correzioni(df[df['motivo_scarto'].notna() == scarti].reset_index(drop=True))
 
 
 def carica_scarti() -> pd.DataFrame:
@@ -90,7 +91,7 @@ def carica_dati_ong() -> pd.DataFrame:
     grezzo = os.path.join(CARTELLA_RAW, 'ong_sample.csv')
     if df.empty and os.path.exists(grezzo):
         df = pd.read_csv(grezzo)
-    df_manuali = carica_documenti_manuali()
+    df_manuali = _applica_correzioni(carica_documenti_manuali())
     return pd.concat([df, df_manuali], ignore_index=True) if not df_manuali.empty else df
 
 
@@ -249,31 +250,57 @@ def _completa_temi(a_mano: str, rilevati: str) -> str:
     return '|'.join(dict.fromkeys(a_mano.split('|') + extra))
 
 
-def _applica_correzioni(df: pd.DataFrame) -> pd.DataFrame:
-    """Le correzioni dell'operatore (per titolo, l'ultima vince) prevalgono sulle regole."""
-    fb = load_feedback(PERCORSO_FEEDBACK)
-    fb = fb[fb['errore_segnalato'].astype(str).str.lower().isin(['true', '1'])]
-    titoli = df['titolo'].astype(str).str.strip()
+VALUTATO, CORRETTO = 'Valutato a mano', 'Corretto a mano'
+AREE = ['Italia', 'Europa', 'USA / Internazionale', 'Asia']
 
-    corretto = pd.to_numeric(fb['livello_allarme_corretto'], errors='coerce').clip(1, 5)
-    cambiati = corretto.notna() & (corretto != pd.to_numeric(fb['livello_allarme'], errors='coerce'))
-    livelli = titoli.map(dict(zip(fb.loc[cambiati, 'titolo'].astype(str).str.strip(), corretto[cambiati])))
-    df.loc[livelli.notna(), 'livello_allarme'] = livelli[livelli.notna()]
-    df.loc[livelli.notna(), 'allarme_motivo'] = 'Corretto a mano'
+
+def _applica_correzioni(df: pd.DataFrame) -> pd.DataFrame:
+    """I giudizi di una persona prevalgono sulle regole. Prima i fogli di etichette (per
+    url), poi le correzioni fatte nella dashboard (per titolo, l'ultima vince), che
+    partono da ciò che l'operatore vedeva già."""
+    if df.empty or not {'titolo', 'url', 'livello_allarme'} <= set(df.columns):
+        return df
+    df = df.copy()
+    df['livello_allarme'] = pd.to_numeric(df['livello_allarme'], errors='coerce').astype(float)
+    for col in ('allarme_motivo', 'temi_rilevati', 'Ambito_Geografico'):
+        df[col] = df[col].astype(object) if col in df.columns else None
 
     et = _leggi_etichette().drop_duplicates('url', keep='last').set_index('url')
     valutati = df['url'].isin(et.index)
     if valutati.any():
         urls = df.loc[valutati, 'url']
-        df.loc[valutati, 'livello_allarme'] = pd.to_numeric(urls.map(et['urgenza'])).to_numpy()
-        df.loc[valutati, 'allarme_motivo'] = 'Valutato a mano'
-        df.loc[valutati, 'temi'] = [_completa_temi(m, '' if t else str(r)) for m, r, t in
-                                    zip(urls.map(et['temi']), df.loc[valutati, 'temi'], urls.map(et['con_trasversali']))]
+        df.loc[valutati, 'livello_allarme'] = pd.to_numeric(urls.map(et['urgenza'])).to_numpy(dtype=float)
+        df.loc[valutati, 'allarme_motivo'] = VALUTATO
+        df.loc[valutati, 'temi_rilevati'] = [
+            _completa_temi(m, '' if t else _pulito(r)) for m, r, t in
+            zip(urls.map(et['temi']), df.loc[valutati, 'temi_rilevati'], urls.map(et['con_trasversali']))]
 
-    aree = fb[fb['categoria_corretta'].isin(['Italia', 'Europa', 'USA / Internazionale', 'Asia'])]
-    nuove = titoli.map(dict(zip(aree['titolo'].astype(str).str.strip(), aree['categoria_corretta'])))
-    df.loc[nuove.notna(), 'ambito_geografico'] = nuove[nuove.notna()]
+    fb = load_feedback(PERCORSO_FEEDBACK)
+    fb = fb[fb['errore_segnalato'].astype(str).str.lower().isin(['true', '1'])]
+    titoli = df['titolo'].astype(str).str.strip()
+    titoli_fb = fb['titolo'].astype(str).str.strip()
+
+    corretto = pd.to_numeric(fb['livello_allarme_corretto'], errors='coerce').clip(1, 5)
+    cambiati = corretto.notna() & (corretto != pd.to_numeric(fb['livello_allarme'], errors='coerce'))
+    livelli = titoli.map(dict(zip(titoli_fb[cambiati], corretto[cambiati])))
+    df.loc[livelli.notna(), 'livello_allarme'] = livelli[livelli.notna()].astype(float)
+    df.loc[livelli.notna(), 'allarme_motivo'] = CORRETTO
+
+    con_area = fb['categoria_corretta'].isin(AREE)
+    nuove = titoli.map(dict(zip(titoli_fb[con_area], fb.loc[con_area, 'categoria_corretta'])))
+    df.loc[nuove.notna(), 'Ambito_Geografico'] = nuove[nuove.notna()]
+    if df['livello_allarme'].notna().all():
+        df['livello_allarme'] = df['livello_allarme'].astype(int)
     return df
+
+
+def correzioni_da_salvare(tabella: pd.DataFrame) -> pd.DataFrame:
+    """Le righe toccate nella tabella "Correggi classificazione": basta cambiare urgenza
+    o area, senza dover spuntare anche "Segnala errore"."""
+    nuovo = pd.to_numeric(tabella['livello_allarme_corretto'], errors='coerce')
+    cambiata = nuovo.notna() & (nuovo != pd.to_numeric(tabella['livello_allarme'], errors='coerce'))
+    area = tabella['categoria_corretta'].isin(AREE)
+    return tabella[cambiata | area | tabella['errore_segnalato'].eq(True)].assign(errore_segnalato=True)
 
 
 def carica_ricerca() -> pd.DataFrame:
@@ -397,7 +424,7 @@ def carica_dati_unificati() -> pd.DataFrame:
     df = pd.DataFrame(righe)
     df['data'] = pd.to_datetime(df['data'], errors='coerce', format='mixed', utc=True).dt.date
     df['livello_allarme'] = pd.to_numeric(df['livello_allarme'], errors='coerce')
-    return _applica_correzioni(df).sort_values('data', ascending=False).reset_index(drop=True)
+    return df.sort_values('data', ascending=False).reset_index(drop=True)
 
 
 def prepara_master(df_unificato: pd.DataFrame) -> pd.DataFrame:
@@ -736,13 +763,25 @@ GRUPPI_GRAFO = {
 }
 
 
+# Finestra delle notizie nella rete: quelle con urgenza 4-5 restano più a lungo.
+GIORNI_RETE, GIORNI_RETE_URGENTI = 30, 180
+
+
+def _in_finestra(df: pd.DataFrame, giorni: int, giorni_urgenti: int) -> pd.Series:
+    oggi = pd.Timestamp(datetime.now().date())
+    date = pd.to_datetime(df['data_pubblicazione'], errors='coerce')
+    urgenti = df['livello_allarme'] >= SOGLIA_IMPORTANTE
+    return (date >= oggi - pd.Timedelta(days=giorni)) | (urgenti & (date >= oggi - pd.Timedelta(days=giorni_urgenti)))
+
+
 def costruisci_grafo(df_ong: pd.DataFrame, fonti_generaliste: dict[str, pd.DataFrame],
-                     profilo_keywords: dict, correzioni: dict, giorni: int = 30):
-    """Grafo ONG -> Temi -> Notizie. Notizie ONG agganciate al publisher (ground
+                     profilo_keywords: dict, correzioni: dict,
+                     giorni: int = GIORNI_RETE, giorni_urgenti: int = GIORNI_RETE_URGENTI):
+    """Grafo ONG -> Temi -> Notizie (le recenti, più quelle urgenti fino a un limite
+    più lungo; senza data restano fuori). Notizie ONG agganciate al publisher (ground
     truth), con override delle correzioni manuali; notizie di altre fonti agganciate
     al tema con più overlap lessicale (nessun aggancio forzato sotto soglia)."""
     import networkx as nx
-    from datetime import timedelta
     from nlp.entity_linking import link_ong
 
     G = nx.Graph()
@@ -759,13 +798,12 @@ def costruisci_grafo(df_ong: pd.DataFrame, fonti_generaliste: dict[str, pd.DataF
 
     profili_arricchiti = {n: {**d, 'focus': list(d.get('focus', [])) + profilo_keywords.get(n, [])}
                           for n, d in PROFILI_ONG.items()}
-    soglia = datetime.now().date() - timedelta(days=giorni)
 
     df = df_ong.copy()
     df['data_pubblicazione'] = pd.to_datetime(df['data_pubblicazione'], errors='coerce',
                                               format='mixed', utc=True).dt.date
     df['livello_allarme'] = pd.to_numeric(df['livello_allarme'], errors='coerce').fillna(1)
-    for _, n in df[(df['data_pubblicazione'] >= soglia) | (df['livello_allarme'] >= SOGLIA_IMPORTANTE)].iterrows():
+    for _, n in df[_in_finestra(df, giorni, giorni_urgenti)].iterrows():
         titolo = str(n['titolo'])
         ancora = correzioni.get(str(n['titolo']).strip())
         ancora = ancora if ancora in G else None
@@ -790,7 +828,7 @@ def costruisci_grafo(df_ong: pd.DataFrame, fonti_generaliste: dict[str, pd.DataF
         df_f['data_pubblicazione'] = pd.to_datetime(df_f.get('data_pubblicazione'), errors='coerce',
                                                     format='mixed', utc=True).dt.date
         df_f['livello_allarme'] = pd.to_numeric(df_f.get('livello_allarme', 1), errors='coerce').fillna(1)
-        for _, n in df_f[(df_f['data_pubblicazione'] >= soglia) | (df_f['livello_allarme'] >= SOGLIA_IMPORTANTE)].iterrows():
+        for _, n in df_f[_in_finestra(df_f, giorni, giorni_urgenti)].iterrows():
             titolo_raw = str(n.get('titolo', '')).strip()
             if not titolo_raw:
                 continue
@@ -836,4 +874,4 @@ def ong_come_unificato(df_ong: pd.DataFrame) -> pd.DataFrame:
              for _, r in df_ong.iterrows()]
     df = pd.DataFrame(righe)
     df['data'] = pd.to_datetime(df['data'], errors='coerce', format='mixed', utc=True).dt.date
-    return _applica_correzioni(df)
+    return df
