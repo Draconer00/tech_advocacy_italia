@@ -53,6 +53,7 @@ tech_advocacy_italia/
 │   ├── export_html.py         ← static HTML export of the dashboard (for beta testers)
 │   ├── consultazioni.py       ← open EU consultations by deadline: changed dates, early closures, dates read in the text
 │   ├── cerca.py               ← word search over the news (rules, equivalents, highlighted excerpts)
+│   ├── font/                  ← typefaces embedded in the export (OFL licence), so opening it does not contact Google
 │   ├── viste.py               ← section content as target-neutral blocks, shared by dashboard and export
 │   ├── mappa_ricerca.js/.css  ← interactive NGO–paper map, shared by dashboard (editable) and export (read-only)
 │   ├── mappa_radar.js/.css    ← Network and Posizionamento maps (canvas), shared by dashboard and export
@@ -206,6 +207,7 @@ Feeds ingested via `scraper_feeds.py` are classified per-row from their `tipo_fo
 ```bash
 python app/export_html.py          # self-contained file, works offline (~6 MB)
 python app/export_html.py --cdn    # lighter file, loads plotly.js from a CDN
+python app/export_html.py --sito export/sito   # public version of the site
 ```
 
 Writes `export/radar_diritti_digitali_<date>_<time>.html` (git-ignored, never overwritten): the same home page, menu, charts and maps as the dashboard, with filters fixed to the values shown in each section. Read-only on all datasets.

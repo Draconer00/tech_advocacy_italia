@@ -90,7 +90,7 @@ def filtri_attivi(voci: list[tuple[str, str]]) -> Pannello:
     """Riepilogo dei filtri (solo export: in dashboard al suo posto ci sono i widget)."""
     pills = ''.join(f'<span class="pill">{esc(k)}: <strong>{esc(v)}</strong></span>' for k, v in voci)
     return Pannello('Filtri', [Html(tema.rd(f'<div class="doc-tags">{pills}</div>'))],
-                    nota='Valori fissati per questa fotografia; nel dashboard i filtri sono modificabili.')
+                    nota='Valori fissi: in questa pagina i filtri non si cambiano.')
 
 
 # --- HOMEPAGE ----------------------------------------------------------------
@@ -146,7 +146,8 @@ def testata_home() -> Html:
         'In rosso i documenti con urgenza 4 o 5.')))
 
 
-def vista_home(df: pd.DataFrame, dati_raw: dict) -> list:
+def vista_home(df: pd.DataFrame, dati_raw: dict | None) -> list:
+    """dati_raw=None: senza l'elenco grezzo per fonte (sito pubblico)."""
     senza_data = int(df['data'].isna().sum())
     if df.dropna(subset=['data']).empty:
         timeline = [Html(tema.rd(tema.vuoto('Nessun documento datato con i filtri correnti.')))]
@@ -178,7 +179,7 @@ def vista_home(df: pd.DataFrame, dati_raw: dict) -> list:
              for etichetta, d in dati_raw.items()],
             sottotitolo='Titolo e data di raccolta dal CSV grezzo di ciascuno scraper, '
                         'indipendentemente dalla classificazione NLP.'))
-    else:
+    elif dati_raw is not None:
         blocchi.append(Html(tema.rd(tema.callout(
             'Nessun dato grezzo trovato in <code>data/raw/</code>. Esegui gli scraper per popolare questa sezione.'))))
     return blocchi
@@ -299,7 +300,7 @@ def avviso_ong_mancanti(mancanti: list[str]) -> list:
         f'{len(mancanti)} ONG senza documenti raccolti: ' + esc(', '.join(mancanti)), 'warn')))]
 
 
-def vista_ong(df_ong_unif: pd.DataFrame, n_organizzazioni: int) -> list:
+def vista_ong(df_ong_unif: pd.DataFrame, n_organizzazioni: int, estratto: int = 500) -> list:
     if df_ong_unif.empty:
         return [Html(tema.rd(tema.callout(
             'Nessun documento ONG con i filtri correnti. Esegui lo scraper delle ONG o aggiungi un documento a mano.')))]
@@ -309,7 +310,7 @@ def vista_ong(df_ong_unif: pd.DataFrame, n_organizzazioni: int) -> list:
     for nome in sorted(d['fonte'].unique()):
         docs = d[d['fonte'] == nome]
         gruppi[nome] = [Html(tema.rd(tema.nota(f'{fmt_int(len(docs))} documenti per {esc(nome)}')
-                                     + tema.doc_cards(docs, n=None, una_colonna=True, estratto=500)))]
+                                     + tema.doc_cards(docs, n=None, una_colonna=True, estratto=estratto)))]
     return [
         Html(tema.rd(tema.kpi_row([(fmt_int(len(d)), 'comunicati analizzati'),
                                    (fmt_int(n_organizzazioni), 'organizzazioni selezionate')]))),
@@ -678,7 +679,8 @@ def vista_registro(registro: pd.DataFrame) -> list:
 
 
 # --- 8. METODO -----------------------------------------------------------------
-def vista_metodo(df_master: pd.DataFrame, stamp: str, statico: bool, scarti: pd.DataFrame) -> list:
+def vista_metodo(df_master: pd.DataFrame, stamp: str, statico: bool, scarti: pd.DataFrame, pubblico: bool = False) -> list:
+    """pubblico: senza le voci sulle sezioni che il sito non ha e senza l'elenco degli scarti."""
     senza_tema = int((df_master['temi'].fillna('') == '').sum())
     senza_data = int(df_master['data'].isna().sum())
     voci = [
@@ -691,7 +693,7 @@ def vista_metodo(df_master: pd.DataFrame, stamp: str, statico: bool, scarti: pd.
         'Nel network, il collegamento notizia → tema è calcolato per sovrapposizione lessicale: va letto come indicativo.',
         'La mappa di posizionamento misura luoghi citati e parole giuridiche o tecniche negli articoli delle ONG: descrive il '
         'loro linguaggio, non le giudica.',
-        'I topic emergenti sono cluster statistici (BERTopic) e possono cambiare tra un\'esecuzione e l\'altra.',
+        '' if pubblico else 'I topic emergenti sono cluster statistici (BERTopic) e possono cambiare tra un\'esecuzione e l\'altra.',
         'Alcuni titoli possono contenere caratteri non leggibili: è un problema di codifica presente nei dati sorgente, '
         'mostrato così com\'è.',
         'L\'urgenza va da 1 a 5 e da 3 in su la notizia è considerata rilevante. È una somma di punti a regole: si parte da 2 '
@@ -705,21 +707,46 @@ def vista_metodo(df_master: pd.DataFrame, stamp: str, statico: bool, scarti: pd.
         'Le notizie sullo stesso fatto sono collegate se escono a pochi giorni di distanza, hanno nomi in comune nel titolo '
         'e testi simili. Ognuna tiene la propria urgenza; quella mostrata per prima è la più urgente. '
         'Il collegamento è automatico e può sbagliare o mancare.',
-        'I Segnali vengono da poche persone scelte a mano (<code>data/utils/segnali.csv</code>), con ruolo e motivo dichiarati. '
+        '' if pubblico else 'I Segnali vengono da poche persone scelte a mano (<code>data/utils/segnali.csv</code>), con ruolo e motivo dichiarati. '
         'Non sono verificati e restano fuori da ogni altra sezione.',
         f'{fmt_int(len(scarti))} documenti raccolti non sono mostrati: '
         + ', '.join(f'{esc(m).lower()} ({fmt_int(n)})' for m, n in scarti['motivo_scarto'].value_counts().items())
-        + '. Restano nell\'archivio e nell\'elenco qui sotto.',
+        + ('. Restano nell\'archivio.' if pubblico else '. Restano nell\'archivio e nell\'elenco qui sotto.'),
         'Le correzioni degli operatori vengono salvate in <code>training_data_feedback.csv</code> '
         'e, come le notizie valutate a mano, prevalgono sulle regole in tutte le sezioni.',
         'I titoli segnati come <em>Traduzione automatica</em> possono contenere errori: fa fede il titolo originale.',
     ]
-    if statico:
+    if pubblico:
+        voci.append('I filtri sono fissati ai valori indicati in ogni sezione. Il codice e le regole sono pubblici: '
+                    f'<a href="{REPO}" target="_blank" rel="noopener">leggili su GitHub</a>.')
+    elif statico:
         voci.append('Questa è una <strong>fotografia statica</strong> del dashboard: i filtri sono fissati ai valori '
                     'indicati in ogni scheda e gli strumenti di correzione sono disponibili solo nel dashboard Streamlit.')
-    return [Html(tema.rd(
+    testo = Html(tema.rd(
         tema.sec_head('Metodo', 'Da dove vengono questi numeri e quali limiti hanno.')
-        + '<div class="metodo"><ul>' + ''.join(f'<li>{v}</li>' for v in voci) + '</ul></div>')),
-        Dettagli(f'Documenti non mostrati ({fmt_int(len(scarti))})', [Tabella(
+        + '<div class="metodo"><ul>' + ''.join(f'<li>{v}</li>' for v in voci if v) + '</ul></div>'))
+    if pubblico:
+        return [testo]
+    return [testo, Dettagli(f'Documenti non mostrati ({fmt_int(len(scarti))})', [Tabella(
             scarti[['data_pubblicazione', 'fonte', 'titolo', 'motivo_scarto']], formati={'data_pubblicazione': 'data'},
             etichette={'data_pubblicazione': 'Data', 'fonte': 'Fonte', 'titolo': 'Titolo', 'motivo_scarto': 'Motivo'})])]
+
+
+# --- PRIVACY (solo sito pubblico) ---------------------------------------------------
+REPO = 'https://github.com/Draconer00/tech_advocacy_italia'
+
+
+def vista_privacy() -> list:
+    voci = [
+        'Questo sito non usa cookie, statistiche o pubblicità e non ha moduli da compilare. Caratteri e grafici sono '
+        'dentro il sito: aprendolo il tuo browser non contatta altri servizi.',
+        'Le pagine sono ospitate da GitHub Pages. GitHub registra l\'indirizzo IP di chi le visita per motivi di sicurezza: '
+        '<a href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection" '
+        'target="_blank" rel="noopener">cosa dichiara GitHub</a>. Chi cura il radar non vede quei dati.',
+        'I link alle fonti portano su altri siti, che hanno le proprie regole.',
+        'Di ogni articolo mostriamo titolo, link e al massimo un breve estratto: i testi restano di chi li ha scritti.',
+        f'Per segnalare un errore o chiedere una rimozione <a href="{REPO}/issues" target="_blank" rel="noopener">apri una '
+        'segnalazione su GitHub</a>. È pubblica: non scriverci dati personali.',
+    ]
+    return [Html(tema.rd(tema.sec_head('Privacy e contatti', 'Cosa succede quando apri questo sito.')
+                         + '<div class="metodo"><ul>' + ''.join(f'<li>{v}</li>' for v in voci) + '</ul></div>'))]

@@ -14,6 +14,7 @@ Uso:
     python app/export_html.py                 # file autonomo, funziona anche offline (~5 MB)
     python app/export_html.py --cdn           # plotly.js da CDN: file più leggero, serve internet
     python app/export_html.py --output percorso/file.html
+    python app/export_html.py --sito cartella # versione pubblica: index.html + plotly.min.js, riscritti ogni volta
 """
 from __future__ import annotations
 
@@ -169,7 +170,7 @@ class Renderer:
         raise TypeError(f'Blocco non gestito: {type(b).__name__}')
 
 
-def costruisci_schede(stamp: str) -> tuple[dict[str, list], pd.DataFrame]:
+def costruisci_schede(stamp: str, pubblico: bool = False) -> tuple[dict[str, list], pd.DataFrame]:
     """Stesse viste della dashboard, con i valori predefiniti dei filtri."""
     df_master = dati.prepara_master(dati.carica_dati_unificati())
     df_ong = dati.carica_dati_ong()
@@ -180,7 +181,7 @@ def costruisci_schede(stamp: str) -> tuple[dict[str, list], pd.DataFrame]:
     df_home = dati.filtra_master(df_master, giorni, allarme_min=SOGLIA_RILEVANTE)
     schede['home'] = [V.testata_home(), V.filtri_attivi([
         ('Intervallo', nome_int), ('Categorie, fonti e aree', 'tutte'), ('Urgenza minima', str(SOGLIA_RILEVANTE)),
-    ])] + V.vista_home(df_home, dati.carica_dati_raw_per_fonte())
+    ])] + V.vista_home(df_home, None if pubblico else dati.carica_dati_raw_per_fonte())
 
     # Consultazioni: nella fotografia niente giorni rimasti, che invecchierebbero
     verifiche, oggi = consultazioni.carica_verifiche(), datetime.now().date()
@@ -192,7 +193,8 @@ def costruisci_schede(stamp: str) -> tuple[dict[str, list], pd.DataFrame]:
     ong_tutte = sorted(ong_con_doc)
     schede['ong'] = ([V.testata_ong()] + V.avviso_ong_mancanti(sorted(set(PROFILI_ONG) - ong_con_doc))
                      + ([V.filtri_attivi([('Organizzazioni', 'tutte')])] if ong_tutte else [])
-                     + V.vista_ong(dati.ong_come_unificato(df_ong, df_master), len(ong_tutte)))
+                     + V.vista_ong(dati.ong_come_unificato(df_ong, df_master), len(ong_tutte),
+                                   estratto=ESTRATTO_PUBBLICO if pubblico else 500))
 
     # Ricerca
     df_ricerca = dati.carica_ricerca()
@@ -248,44 +250,57 @@ def costruisci_schede(stamp: str) -> tuple[dict[str, list], pd.DataFrame]:
     schede['topic'] = blocchi + V.vista_registro(dati.carica_registro())
 
     # 8. Metodo
-    schede['metodo'] = V.vista_metodo(df_master, stamp, statico=True, scarti=dati.carica_scarti())
+    schede['metodo'] = V.vista_metodo(df_master, stamp, statico=True, scarti=dati.carica_scarti(), pubblico=pubblico)
+    schede['privacy'] = V.vista_privacy()
     return schede, df_master
 
 
 # La ricerca ha bisogno della dashboard: nella fotografia statica non c'è.
 SEZIONI = [s for s in tema.SEZIONI if s[0] != 'cerca']
+# Nel sito pubblico niente post di persone non verificati, né argomenti ancora sperimentali.
+FUORI_DAL_SITO = {'segnali', 'topic'}
+ESTRATTO_PUBBLICO = 200
+# Il browser stesso blocca ogni richiesta verso altri siti.
+CSP_SITO = ("default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; "
+            "img-src 'self' data: blob:; base-uri 'none'; form-action 'none'")
 
 
-def genera_pagina(cdn: bool = False) -> str:
+def genera_pagina(cdn: bool = False, pubblico: bool = False) -> str:
+    sezioni_menu = [s for s in SEZIONI if not (pubblico and s[0] in FUORI_DAL_SITO)]
     ora = datetime.now()
     agg = dati.data_aggiornamento()
-    stamp = (f"Fotografia del {ora:%d/%m/%Y %H:%M}"
+    stamp = (f'Aggiornato il {agg or ora:%d/%m/%Y}' if pubblico else f"Fotografia del {ora:%d/%m/%Y %H:%M}"
              + (f" · dati al {agg:%d/%m/%Y %H:%M}" if agg else ''))
-    schede, df_master = costruisci_schede(stamp)
+    schede, df_master = costruisci_schede(stamp, pubblico)
+    if pubblico and df_master.empty:
+        raise SystemExit('Nessun documento analizzato: il sito non viene riscritto vuoto.')
     r = Renderer()
 
     elenco = ''.join(f'<a href="#{sid}"><span class="stamp">{n:02d}</span><strong>{tema.esc(nome)}</strong>'
                      f'<span>{tema.esc(descrizione)}</span></a>'
-                     for n, (sid, nome, _, descrizione) in enumerate(SEZIONI[1:], 1))
+                     for n, (sid, nome, _, descrizione) in enumerate(sezioni_menu[1:], 1))
     schede['inizio'] = [V.testata_inizio(df_master, stamp), V.Html(f'<nav class="elenco" aria-label="Indice">{elenco}</nav>')]
-    nav = ''.join(f'<a href="#{sid}">{tema.esc(nome)}</a>' for sid, nome, _, _ in SEZIONI)
+    nav = ''.join(f'<a href="#{sid}">{tema.esc(nome)}</a>' for sid, nome, _, _ in sezioni_menu)
+    extra = [('privacy', 'Privacy e contatti', '', '')] if pubblico else []
     sezioni = ''.join(f'<section class="scheda stack" id="tab-{sid}" aria-label="{tema.esc(nome)}">{r(schede[sid])}</section>'
-                      for sid, nome, _, _ in SEZIONI)
-    if cdn:
+                      for sid, nome, _, _ in sezioni_menu + extra)
+    if pubblico:
+        plotly_js = '<script src="plotly.min.js"></script>'
+    elif cdn:
         plotly_js = f'<script src="https://cdn.plot.ly/plotly-{plotly.offline.get_plotlyjs_version()}.min.js" charset="utf-8"></script>'
     else:
         plotly_js = f'<script type="text/javascript">{plotly.offline.get_plotlyjs()}</script>'
 
+    # In prova il sito resta fuori dai motori di ricerca.
+    meta = (f'<meta http-equiv="Content-Security-Policy" content="{CSP_SITO}">\n<meta name="referrer" content="no-referrer">\n'
+            f'<meta name="robots" content="noindex">\n<meta name="description" content="{tema.esc(tema.LEDE)}">\n') if pubblico else ''
     return f"""<!doctype html>
 <html lang="it">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{tema.esc(tema.TITOLO)}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="{tema.GOOGLE_FONTS}">
-<style>{tema.css_componenti()}{CSS_PAGINA}</style>
+{meta}<style>{tema.css_font()}{tema.css_componenti()}{CSS_PAGINA}</style>
 {plotly_js}
 </head>
 <body>
@@ -293,12 +308,22 @@ def genera_pagina(cdn: bool = False) -> str:
 <header class="barra"><a class="marchio" href="#inizio">{tema.esc(tema.TITOLO)}</a>
 <button type="button" class="apri" aria-expanded="false">Menu</button><nav aria-label="Sezioni">{nav}</nav></header>
 <main>{sezioni}</main>
-{tema.piede(stamp)}
+{tema.piede(stamp, privacy=pubblico)}
 </div>
 <script>{JS_PAGINA}</script>
 </body>
 </html>
 """
+
+
+def scrivi_sito(cartella: str) -> str:
+    """Il sito è una copia rigenerabile dei dati, quindi si riscrive (gli export con data invece mai)."""
+    pagina = genera_pagina(pubblico=True)
+    os.makedirs(cartella, exist_ok=True)
+    for nome, testo in (('index.html', pagina), ('plotly.min.js', plotly.offline.get_plotlyjs())):
+        with open(os.path.join(cartella, nome), 'w', encoding='utf-8') as f:
+            f.write(testo)
+    return os.path.join(cartella, 'index.html')
 
 
 def _percorso_libero(percorso: str) -> str:
@@ -315,7 +340,12 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     p.add_argument('--output', help='percorso del file HTML (default: export/radar_diritti_digitali_<data>.html)')
     p.add_argument('--cdn', action='store_true', help='carica plotly.js da CDN invece di includerlo')
+    p.add_argument('--sito', metavar='CARTELLA', help='scrive la versione pubblica del sito nella cartella')
     args = p.parse_args()
+    if args.sito:
+        percorso = scrivi_sito(os.path.abspath(args.sito))
+        print(f'Sito scritto: {percorso} ({os.path.getsize(percorso) / 1_048_576:.1f} MB)')
+        return
 
     percorso = args.output or os.path.join(
         CARTELLA_EXPORT, f'radar_diritti_digitali_{datetime.now():%Y%m%d_%H%M}.html')

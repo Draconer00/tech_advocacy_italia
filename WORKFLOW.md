@@ -274,6 +274,29 @@ python nlp/segnali.py
 
 ---
 
+## Public site (GitHub Pages)
+
+Off by default. When it is on, the nightly run ends by building a read-only site and publishing it at `https://<user>.github.io/<repo>/`. If a step before it fails, the previous version stays online.
+
+**Preview on your PC:** `python app/export_html.py --sito export/sito`, then `python -m http.server 8770 --bind 127.0.0.1 --directory export/sito` and open `http://localhost:8770`.
+
+**Turn it on** (once, on GitHub):
+1. Settings → Pages → Source: **GitHub Actions**
+2. Settings → Secrets and variables → Actions → Variables: `SITO_PUBBLICO` = `si`
+3. Actions → Run workflow, or wait for the night
+
+**Turn it off:** delete the variable (no more updates), then Settings → Pages → Unpublish site.
+
+What differs from the dashboard:
+- left out: Cerca (needs the dashboard), Segnali (unverified posts by real people), Topic emergenti (experimental, not computed at night), the raw list per source, the list of discarded items (only the counts) and all the correction tools;
+- NGO excerpts stop at 200 characters; full texts never leave the archive;
+- fonts and charts are part of the site, and a Content-Security-Policy makes the browser block any request to other hosts. No cookies or statistics. GitHub logs visitors' IP addresses: the "Privacy e contatti" page says so;
+- `noindex`: search engines are asked not to list it while it is being tested. Remove the `robots` line in `app/export_html.py` when it is ready.
+
+Corrections made in the dashboard reach the site only after `training_data_feedback.csv` is committed and pushed.
+
+---
+
 ## Troubleshooting
 
 | Error | Solution |

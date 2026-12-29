@@ -10,6 +10,7 @@ Nessuna dipendenza da Streamlit: qui ci sono solo stringhe HTML/CSS e Plotly.
 """
 from __future__ import annotations
 
+import base64
 import html
 import json
 import math
@@ -41,8 +42,9 @@ COLORE_ALTRO = '#9aa3ab'
 FONT_DISPLAY = '"Bricolage Grotesque", "IBM Plex Sans", system-ui, sans-serif'
 FONT_BODY = '"IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif'
 FONT_MONO = '"IBM Plex Mono", ui-monospace, Consolas, monospace'
-GOOGLE_FONTS = ('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..700&'
-                'family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap')
+# File in app/font (licenza OFL, sottoinsieme latino): l'export li porta con sé e non contatta nessuno.
+FILE_FONT = [('Bricolage Grotesque', '600 700', 'bricolage-grotesque'), ('IBM Plex Sans', '400 600', 'ibm-plex-sans'),
+             ('IBM Plex Mono', '400', 'ibm-plex-mono-400'), ('IBM Plex Mono', '500', 'ibm-plex-mono-500')]
 
 TITOLO = 'Radar Diritti Digitali'
 LEDE = ('Privacy, intelligenza artificiale e diritti digitali in Italia e in Europa: '
@@ -74,6 +76,14 @@ def _asset(nome: str) -> str:
 # --- CSS ---------------------------------------------------------------------
 def css_componenti() -> str:
     return _asset('componenti.css')
+
+
+def css_font() -> str:
+    """I caratteri dentro la pagina, per chi la apre senza passare da Google."""
+    def dati(nome: str) -> str:
+        return base64.b64encode((Path(__file__).parent / 'font' / f'{nome}.woff2').read_bytes()).decode()
+    return ''.join(f'@font-face{{font-family:"{famiglia}";font-weight:{peso};font-display:swap;'
+                   f'src:url(data:font/woff2;base64,{dati(nome)}) format("woff2")}}' for famiglia, peso, nome in FILE_FONT)
 
 
 def css_streamlit() -> str:
@@ -174,8 +184,9 @@ def hero(titolo: str, evidenza: str, lede: str, stamp: str) -> str:
             f'<p class="lede">{esc(lede)}</p></div>')
 
 
-def piede(stamp: str) -> str:
-    return (f'<footer class="piede"><span>Tech Advocacy Italia · {esc(TITOLO)}</span><span>{esc(stamp)}</span>'
+def piede(stamp: str, privacy: bool = False) -> str:
+    link = ' · <a href="#privacy">Privacy e contatti</a>' if privacy else ''
+    return (f'<footer class="piede"><span>Tech Advocacy Italia · {esc(TITOLO)}{link}</span><span>{esc(stamp)}</span>'
             '<span>Classificazione automatica: può contenere errori. Verifica sempre la fonte.</span></footer>')
 
 

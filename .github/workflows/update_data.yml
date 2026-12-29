@@ -14,6 +14,7 @@ concurrency:
 env:
   # Opt-in documentato a Node 24 per le action, che dichiarano ancora Node 20.
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  SITO_PUBBLICO: ${{ vars.SITO_PUBBLICO }}  # 'si' = pubblica il sito su GitHub Pages; altrimenti spento
   ARCHIVIO_REPO: ${{ vars.ARCHIVIO_REPO }}  # es. utente/repo-dati (privato)
 
 jobs:
@@ -107,6 +108,20 @@ jobs:
           python nlp/ricerca.py
           python nlp/segnali.py
 
+      # Il sito contiene solo titoli, link ed estratti brevi (vedi WORKFLOW.md). Se un passo
+      # prima di questo fallisce, online resta la versione del giorno precedente.
+      - name: Crea il sito pubblico
+        if: env.SITO_PUBBLICO == 'si'
+        env:
+          TZ: Europe/Rome
+        run: python app/export_html.py --sito _site
+
+      - name: Prepara il sito per GitHub Pages
+        if: env.SITO_PUBBLICO == 'si'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
       # I dati non vengono versionati nel repo (design del paper: data not in repo):
       # il risultato si scarica come artifact.
       - name: Upload dati processati (artifact)
@@ -119,3 +134,19 @@ jobs:
             data/*.db
           retention-days: 7
           if-no-files-found: ignore
+
+  # Lavoro separato: solo qui serve il permesso di pubblicare.
+  sito:
+    needs: radar
+    if: vars.SITO_PUBBLICO == 'si'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pubblica.outputs.page_url }}
+    steps:
+      - id: pubblica
+        uses: actions/deploy-pages@v5
