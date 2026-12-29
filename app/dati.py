@@ -5,8 +5,7 @@ Funzioni pure (nessuna dipendenza da Streamlit): la dashboard le avvolge in
 st.cache_data, app/export_html.py le chiama direttamente. Così le due viste
 leggono esattamente gli stessi dati con la stessa logica.
 
-Sola lettura sui dataset: l'unica scrittura è ong_posizioni_permanenti.csv,
-e solo se il chiamante passa salva=True (la dashboard sì, l'export no).
+Sola lettura sui dataset.
 """
 from __future__ import annotations
 
@@ -15,10 +14,12 @@ import logging
 import json
 import os
 import sys
+from collections import Counter
 from datetime import datetime
 
 import numpy as np
 import pandas as pd
+from scipy.stats import t as t_student
 
 CARTELLA_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 if CARTELLA_ROOT not in sys.path:
@@ -29,6 +30,7 @@ from utils.feedback_schema import load_feedback  # noqa: E402
 from utils.legami_ricerca import STATI as STATI_LEGAME  # noqa: E402
 from utils.ong_manual_entries import carica_documenti_manuali  # noqa: E402
 from nlp.allarme import SOGLIA_IMPORTANTE  # noqa: E402
+from nlp.posizionamento import misura, pulisci  # noqa: E402
 from nlp.theme_matching import TEMA_GENERALE, TEMI_TRASVERSALI, carica_temi as carica_temi_registro, carica_registro_temi, macro_temi  # noqa: E402
 
 log = logging.getLogger(__name__)
@@ -40,7 +42,6 @@ PERCORSO_ETICHETTE = os.path.join(CARTELLA_ROOT, 'data', 'utils', 'etichette_202
 # Secondo e terzo foglio: compilati quando i temi trasversali esistevano già.
 PERCORSI_ETICHETTE_COMPLETE = [os.path.join(CARTELLA_ROOT, 'data', 'utils', f'etichette_2026-12_{n}.csv')
                                for n in ('verifica', 'foglio3')]
-PERCORSO_POSIZIONI_ONG = os.path.join(CARTELLA_PROCESSED, 'ong_posizioni_permanenti.csv')
 
 
 def _leggi_etichette() -> pd.DataFrame:
@@ -291,6 +292,7 @@ def _applica_correzioni(df: pd.DataFrame) -> pd.DataFrame:
     con_area = fb['categoria_corretta'].isin(AREE)
     nuove = titoli.map(dict(zip(titoli_fb[con_area], fb.loc[con_area, 'categoria_corretta'])))
     df.loc[nuove.notna(), 'Ambito_Geografico'] = nuove[nuove.notna()]
+    df['area_corretta'] = nuove  # la mappa di posizionamento la preferisce ai luoghi citati
     if df['livello_allarme'].notna().all():
         df['livello_allarme'] = df['livello_allarme'].astype(int)
     return df
@@ -626,97 +628,44 @@ def confronto_temi(df_kw: pd.DataFrame):
 
 
 # --- MAPPA DI POSIZIONAMENTO --------------------------------------------------
-_AMBITO_SCORE = {'Italia': -0.65, 'Europa': 0.15, 'USA / Internazionale': 0.75, 'Asia': 0.55}
-_AREA_ONG_SCORE = {'italia': -0.5, 'europa': 0.1, 'unione europea': 0.1,
-                   'internazionale': 0.6, 'mondiale': 0.7}
-_KW_LEGALE = (
-    "legge", "normativa", "provvedimento", "multa", "sentenza", "regolamento",
-    "tribunale", "avvocato", "giurisprudenza", "ricorso", "decreto", "sanzione",
-    "violazione", "illecito", "procedimento", "delibera", "autorità", "gdpr",
-    "direttiva", "codice privacy", "corte", "giudice", "contenziosi",
-    "regulation", "enforcement", "fine", "court", "compliance",
-    "lawsuit", "ruling", "judgment", "penalty", "legislation",
-    "infringement", "supervisory authority", "legal action", "appeal",
-    "complaint", "sanction", "legal challenge", "gdpr article",
-    "data protection authority", "dpa decision",
-)
-_KW_TECNICO = (
-    "algoritmo", "crittografia", "software", "hardware",
-    "intelligenza artificiale", "machine learning", "dataset",
-    "biometri", "cybersecurity", "exploit", "vulnerabilit", "hacker",
-    "cifratura", "open source", "api", "rete neurale", "llm", "deepfake",
-    "algorithm", "encryption", "neural network", "biometric",
-    "vulnerability", "open source software", "artificial intelligence",
-    "surveillance technology", "fingerprinting", "large language model",
-    "deepfake", "adversarial", "model training", "training data",
-    "technical standard", "interoperability",
-)
-# Baseline Y assegnata a mano a ogni ONG (negativo = tecnico, positivo = legale).
-_BASELINE_Y_ONG = {
-    "Hermes Center": -0.50, "AI Forensics": -0.45, "AlgorithmWatch": -0.40,
-    "Electronic Frontier Foundation": -0.25, "Slow Web": -0.20, "NINA": -0.20,
-    "Privacy International": -0.15, "Access Now": -0.15, "Privacy Network": -0.05,
-    "Open Rights Group": 0.00, "EDRi (Europa)": 0.15, "Consiglio d'Europa": 0.25,
-    "The Good Lobby Italia": 0.20, "Amnesty Italia": 0.20, "Antigone": 0.25,
-    "SOMO (Multinazionali)": 0.15, "Italiani Senza Cittadinanza": 0.15, "STRALI": 0.10,
-    "EDPS Garante Privacy UE": 0.30, "Commissione Europea DG Connect": 0.35,
-    "AI Act Monitor": 0.40, "Noyb (Privacy UE)": 0.50,
-}
+# Con meno articoli utili la media direbbe poco: la ONG va nell'elenco sotto la mappa.
+MIN_ARTICOLI_POSIZIONE = 5
+ASSI_POSIZIONE = ('mondo', 'legale')  # -1/+1: Italia-Mondo, Tecnico-Legale
 
 
-def _calcola_scores(row) -> pd.Series:
-    # Asse X: geografia, sfumata con la baseline del profilo ONG
-    score_geo = _AMBITO_SCORE.get(str(row.get('Ambito_Geografico', '')).strip(), 0.0)
-    area_ong = str(row.get('area_geografica', '')).lower()
-    for k, v in _AREA_ONG_SCORE.items():
-        if k in area_ong:
-            score_geo = round((score_geo + v) / 2, 3)
-            break
-    # Asse Y: 60% baseline da profilo ONG, 40% segnale testuale bilingue
-    baseline_y = _BASELINE_Y_ONG.get(str(row.get('nome_organizzazione', '')), 0.0)
-    testo = ' '.join(filter(None, [str(row.get('titolo', '')),
-                                   str(row.get('testo_completo', ''))[:1500]])).lower()
-    punti = sum(0.1 for p in _KW_LEGALE if p in testo) - sum(0.1 for p in _KW_TECNICO if p in testo)
-    text_signal = max(-1.0, min(1.0, punti))
-    score_tl = round(max(-1.0, min(1.0, 0.6 * baseline_y + 0.4 * text_signal)), 3)
-    return pd.Series([score_tl, score_geo])
+def _margine(valori: pd.Series) -> float:
+    """Metà dell'intervallo di confidenza al 95% della media (t di Student)."""
+    n = valori.count()
+    return float(t_student.ppf(.975, n - 1) * valori.std() / n ** .5) if n > 1 else float('nan')
 
 
-def prepara_posizionamento(df_ong: pd.DataFrame, salva: bool = False) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """(notizie, centroidi ONG) per la mappa. Le posizioni ONG sono persistite in
-    ong_posizioni_permanenti.csv e aggiornate solo per le ONG con dati nuovi, così
-    una ONG non torna al centro quando le sue notizie escono dalla finestra.
-    Con salva=False (export) il file viene solo letto."""
-    df_notizie = df_ong.copy()
-    df_notizie[['score_tech_legale', 'score_geografia']] = df_notizie.apply(_calcola_scores, axis=1)
+def prepara_posizionamento(df_ong: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """(articoli, ONG) per la mappa, dagli articoli delle ONG dell'ultimo anno.
+    Ogni articolo ha i valori di nlp/posizionamento.py, vuoti dove il testo non dice nulla;
+    l'area corretta a mano prevale. Una ONG è la media dei suoi articoli, con il margine
+    di incertezza; `in_mappa` se ne ha abbastanza su entrambi gli assi."""
+    date = pd.to_datetime(df_ong['data_pubblicazione'], errors='coerce', format='mixed', utc=True)
+    inizio = pd.Timestamp.now('UTC') - pd.Timedelta(days=GIORNI_PROFILO)
+    d = df_ong[df_ong['nome_organizzazione'].isin(ONG_COLLEGABILI) & (date >= inizio)].copy()
+    misure = [misura(pulisci(f'{titolo}\n{testo}', ong)) for titolo, testo, ong in
+              zip(d['titolo'].fillna(''), d['testo_completo'].fillna(''), d['nome_organizzazione'])]
+    for campo in (*ASSI_POSIZIONE, 'luoghi', 'giuridiche', 'tecniche'):
+        d[campo] = pd.Series([m[campo] for m in misure], index=d.index, dtype=float if campo in ASSI_POSIZIONE else object)
+    if 'area_corretta' in d.columns:
+        a_mano = d['area_corretta'].map({'Italia': -1., 'Europa': 0., 'USA / Internazionale': 1., 'Asia': 1.})
+        d['mondo'] = a_mano.fillna(d['mondo'])
 
-    nuovi = df_notizie.groupby('nome_organizzazione').agg(
-        score_tech_legale=('score_tech_legale', 'mean'),
-        score_geografia=('score_geografia', 'mean'),
-        numero_articoli=('titolo', 'count')).reset_index().rename(columns={'nome_organizzazione': 'nome'})
-
-    if os.path.exists(PERCORSO_POSIZIONI_ONG):
-        salvati = pd.read_csv(PERCORSO_POSIZIONI_ONG)
-        for _, r in nuovi.iterrows():
-            if r['nome'] in salvati['nome'].values:
-                i = salvati.index[salvati['nome'] == r['nome']][0]
-                for c in ('score_tech_legale', 'score_geografia', 'numero_articoli'):
-                    salvati.at[i, c] = r[c]
-            else:
-                salvati = pd.concat([salvati, pd.DataFrame([r])], ignore_index=True)
-        centroidi = salvati
-    else:
-        centroidi = nuovi
-    if salva:
-        centroidi.to_csv(PERCORSO_POSIZIONI_ONG, index=False)
-
-    # Le ONG del profilo mai viste restano al centro (nessun dato)
-    mancanti = [n for n in PROFILI_ONG if n not in set(centroidi['nome'])]
-    if mancanti:
-        centroidi = pd.concat([centroidi, pd.DataFrame(
-            [{'nome': n, 'score_tech_legale': 0, 'score_geografia': 0, 'numero_articoli': 0} for n in mancanti])],
-            ignore_index=True)
-    return df_notizie, centroidi
+    righe = []
+    for nome in ONG_COLLEGABILI:
+        g = d[d['nome_organizzazione'] == nome]
+        r = {'nome': nome, 'articoli': len(g)}
+        for asse in ASSI_POSIZIONE:
+            r |= {asse: g[asse].mean(), f'margine_{asse}': _margine(g[asse]), f'n_{asse}': int(g[asse].count())}
+        for tipo in ('giuridiche', 'tecniche'):  # le parole presenti in più articoli
+            r[tipo] = [p for p, _ in Counter(p for parole in g[tipo] for p in set(parole)).most_common(3)]
+        r['in_mappa'] = min(r['n_mondo'], r['n_legale']) >= MIN_ARTICOLI_POSIZIONE
+        righe.append(r)
+    return d, pd.DataFrame(righe)
 
 
 # --- NETWORK ONG <-> TEMI -----------------------------------------------------

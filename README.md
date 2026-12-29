@@ -36,6 +36,8 @@ tech_advocacy_italia/
 │   ├── text_analysis.py       ← spaCy NER, TF-IDF, geography, themes (main pipeline)
 │   ├── allarme.py             ← urgency score 1–5: rules that add up points, with the reasons
 │   ├── fatti.py               ← links news items about the same event, across sources
+│   ├── geografia.py           ← places cited in a text, by area
+│   ├── posizionamento.py      ← position of an article on the two axes of the NGO map
 │   ├── rilevanza.py           ← discard rules and excluded sources, with the reason
 │   ├── valuta_urgenza.py      ← compares urgency and discards with the hand-made labels
 │   ├── ricerca.py             ← themes of the papers and their links to the NGOs, with the reason
@@ -64,6 +66,7 @@ tech_advocacy_italia/
 │   └── utils/                 ← config (tracked): nlp_blacklist.csv, feeds.csv (RSS registry), temi.csv (theme registry), equivalenti.csv (search equivalents),
 │                                 temi_gold_worksheet.csv + GOLD_ISTRUZIONI.md (theme gold set and labeling guide),
 │                                 etichette_2026-12*.csv (188 news items rated by hand: urgency and themes)
+│                                 posizionamento_giudizi.csv (101 NGO articles judged legal/technical/other by Claude)
 │
 ├── utils/
 │   ├── archivio.py            ← append-only merge with the private archive
@@ -175,7 +178,7 @@ The dashboard works as a website: a home page, a menu at the top (full screen on
 | Ricerca e ONG | **Our proposal** for bringing research to the work of the NGOs. An interactive map links the monitored NGOs to the most relevant papers (12 by default); a table below lists all the other links. The radar proposes a link when the full text **names** the NGO (OpenAlex search, sentence not verified) or the paper is **similar** to one of its documents (a shared specific theme and embedding similarity ≥ 0.65); papers with both come first. Each link can be confirmed, removed, moved to another NGO or drawn by hand; decisions are appended to `data/utils/legami_ricerca.csv` together with what the radar had proposed |
 | Geografia | Geographic scope of every document across all sources, by content type and collection channel, with the full document list |
 | Network | Map of NGOs, radar themes and documents from the last 30 days, or the last 180 days if urgency is 4–5. An NGO is linked to a theme when at least 2 of its documents from the last 12 months, and at least 10% of them, are about it. News from every other source sits next to its main theme. NGOs with too few documents are listed below the map: names are readable on arrival, article titles appear when zooming in, and choosing a name opens its links. The operator can correct the NGO of a document |
-| Posizionamento | Map of the NGOs: Italy↔Global (X) × Technical↔Legal (Y). An estimate based on rules and hand-assigned profiles, not a measurement |
+| Posizionamento | Map of the NGOs: Italy↔World (places cited) × Technical↔Legal (words used), measured only on their articles of the last 12 months (`nlp/posizionamento.py`), with the margin of uncertainty. NGOs with fewer than 5 usable articles on either axis are listed below the map |
 | Temi nel tempo | Monthly document volume and **theme trends over time** — themes are matched against a curated lexicon (`data/utils/temi.csv`: Privacy, AI, Surveillance, …) rather than raw TF-IDF tokens, so the trend lines track meaningful topics instead of frequent-but-noisy words. A selector switches between macro-themes, sub-themes or both; each sub-theme shows its introduction date |
 | Topic Emergenti | **Unsupervised topic discovery** (BERTopic): clusters the corpus into emergent topics *not* defined in the lexicon, with distinctive keywords, example documents, and monthly trends. Explicitly exploratory (statistical, may shift between runs) and kept distinct from the curated theme trends; each topic is compared with the existing themes (already covered / sub-theme candidate / outside the lexicon), and the operator can **promote a topic to a sub-theme** or edit/retire sub-themes directly from this tab (validated, with backup). Report generated offline by `nlp/topic_discovery.py` |
 | Metodo | How the data are produced, and the list of discarded documents with the reason |

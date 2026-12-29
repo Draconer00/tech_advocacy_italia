@@ -403,18 +403,45 @@ def vista_network(mappa: dict, stats: dict) -> list:
 def testata_posizionamento() -> Html:
     return Html(tema.rd(
         tema.sec_head('Posizionamento',
-                      'Dove si collocano le ONG tra Italia e mondo, tra tecnica e diritto. Ogni cerchio è una ONG, nel '
-                      'punto medio dei suoi articoli e più grande se pubblica di più; ogni punto è un articolo.')))
+                      "Di quali luoghi parlano le ONG, e se lo fanno più in termini giuridici o tecnici. La posizione è "
+                      "misurata solo sui loro articoli dell'ultimo anno.")))
 
 
-def vista_posizionamento(df_notizie: pd.DataFrame, centroidi: pd.DataFrame) -> list:
-    senza = centroidi[pd.to_numeric(centroidi['numero_articoli'], errors='coerce').fillna(0) <= 0]['nome']
-    fuori = f' Senza articoli raccolti, quindi non sulla mappa: {esc(", ".join(senza))}.' if len(senza) else ''
-    return [Pannello('', [MappaRadar(grafici.mappa_posizionamento(df_notizie, centroidi), 'posizionamento')],
-                     nota='Trascina per spostarti, usa la rotella o due dita per lo zoom; tocca una ONG per vedere i suoi '
-                          'articoli. Le posizioni derivano da regole sul profilo ONG (60%) e da parole chiave '
-                          'legali/tecniche nel testo (40%), più l\'ambito geografico degli articoli: è una stima, '
-                          'non una misura.' + fuori)]
+def _media_e_numero(media: float, n: int) -> str:
+    articoli = f'{n} articolo' if n == 1 else f'{n} articoli'
+    return f'{media:+.2f} ({articoli})'.replace('.', ',').replace('-', '−') if n else 'nessun articolo utile'
+
+
+def vista_posizionamento(articoli: pd.DataFrame, ong: pd.DataFrame) -> list:
+    dentro, fuori = ong[ong['in_mappa']], ong[~ong['in_mappa']]
+    blocchi = []
+    if dentro.empty:
+        blocchi.append(Html(tema.rd(tema.callout('Nessuna ONG ha ancora abbastanza articoli per la mappa.', 'warn'))))
+    else:
+        blocchi.append(Pannello(
+            '', [MappaRadar(grafici.mappa_posizionamento(articoli, ong), 'posizionamento')],
+            nota='Ogni cerchio è una ONG, nel punto medio dei suoi articoli; la croce mostra il margine di incertezza '
+                 '(95%): se due croci si sovrappongono, la differenza può essere casuale. Ogni punto è un articolo. '
+                 'Tocca una ONG per vedere i numeri dietro la sua posizione.'))
+    pochi = fuori[fuori['articoli'] > 0].sort_values('articoli', ascending=False)
+    if len(pochi):
+        minimo = dati.MIN_ARTICOLI_POSIZIONE
+        tabella = pd.DataFrame({
+            'ONG': pochi['nome'], "Articoli nell'ultimo anno": pochi['articoli'],
+            'Italia (−1) / Mondo (+1)': [_media_e_numero(r.mondo, r.n_mondo) for r in pochi.itertuples()],
+            'Tecnico (−1) / Legale (+1)': [_media_e_numero(r.legale, r.n_legale) for r in pochi.itertuples()]})
+        blocchi.append(Pannello(
+            'Troppo pochi articoli per la mappa', [Html(tema.rd(tema.tabella_dati(tabella, scroll=False)))],
+            f'Servono almeno {minimo} articoli che citano luoghi e {minimo} con parole giuridiche o tecniche. '
+            'I valori qui sotto sono solo indicativi.'))
+    senza = fuori[fuori['articoli'] == 0]['nome']
+    blocchi.append(Html(tema.rd(tema.nota(
+        "<strong>Come si calcola.</strong> Italia-Mondo: per ogni articolo, i luoghi citati nel resto del mondo meno quelli "
+        "italiani, sul totale; al centro c'è l'Europa. Tecnico-Legale: parole giuridiche meno parole tecniche, sul totale "
+        "delle parole trovate. Un articolo che non cita luoghi, o non usa quelle parole, non conta su quell'asse. È una "
+        "misura del linguaggio degli articoli raccolti, spesso solo l'inizio del testo: non un giudizio sulla ONG."
+        + (f" Senza articoli nell'ultimo anno: {esc(', '.join(senza))}." if len(senza) else '')))))
+    return blocchi
 
 
 # --- 6. TEMI NEL TEMPO ---------------------------------------------------------
@@ -618,7 +645,8 @@ def vista_metodo(df_master: pd.DataFrame, stamp: str, statico: bool, scarti: pd.
         f'{fmt_int(senza_tema)} documenti su {fmt_int(len(df_master))} non hanno un tema; '
         f'{fmt_int(senza_data)} non hanno una data di pubblicazione.',
         'Nel network, il collegamento notizia → tema è calcolato per sovrapposizione lessicale: va letto come indicativo.',
-        'La mappa di posizionamento è una stima a regole (profilo ONG + parole chiave + ambito geografico), non una misura.',
+        'La mappa di posizionamento misura luoghi citati e parole giuridiche o tecniche negli articoli delle ONG: descrive il '
+        'loro linguaggio, non le giudica.',
         'I topic emergenti sono cluster statistici (BERTopic) e possono cambiare tra un\'esecuzione e l\'altra.',
         'Alcuni titoli possono contenere caratteri non leggibili: è un problema di codifica presente nei dati sorgente, '
         'mostrato così com\'è.',

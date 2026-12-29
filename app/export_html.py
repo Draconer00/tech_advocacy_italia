@@ -213,12 +213,11 @@ def costruisci_schede(stamp: str) -> tuple[dict[str, list], pd.DataFrame]:
         G = dati.costruisci_grafo(dati.ong_come_unificato(df_ong, df_master), df_master, dati.correzioni_ong_manuali())
         schede['network'] = [V.testata_network()] + V.vista_network(grafici.mappa_rete(G), dati.statistiche_grafo(G))
 
-    # 5. Posizionamento (salva=False: l'export non scrive file di stato)
+    # 5. Posizionamento
     if df_ong.empty:
         schede['posizionamento'] = [V.testata_posizionamento()]
     else:
-        notizie, centroidi = dati.prepara_posizionamento(df_ong, salva=False)
-        schede['posizionamento'] = [V.testata_posizionamento()] + V.vista_posizionamento(notizie, centroidi)
+        schede['posizionamento'] = [V.testata_posizionamento()] + V.vista_posizionamento(*dati.prepara_posizionamento(df_ong))
 
     # 6. Temi nel tempo
     df_temp = dati.carica_dati_per_analisi_temporale()

@@ -61,8 +61,7 @@ def grafo_network(df_ong: pd.DataFrame, df_master: pd.DataFrame, correzioni: dic
 
 @st.cache_data
 def posizioni_ong(df_ong: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    # salva=True: aggiorna ong_posizioni_permanenti.csv quando cambiano i documenti
-    return dati.prepara_posizionamento(df_ong, salva=True)
+    return dati.prepara_posizionamento(df_ong)
 
 
 @st.cache_data

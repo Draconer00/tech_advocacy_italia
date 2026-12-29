@@ -16,11 +16,11 @@ from nlp.allarme import SOGLIA_IMPORTANTE
 
 try:
     from . import tema
-    from .dati import GRUPPI_GRAFO, PROFILI_ONG
+    from .dati import GRUPPI_GRAFO
     from .tema import COLORI
 except ImportError:  # eseguito come script / da Streamlit (cartella app nel path)
     import tema
-    from dati import GRUPPI_GRAFO, PROFILI_ONG
+    from dati import GRUPPI_GRAFO
     from tema import COLORI
 
 ALTEZZA = 340
@@ -255,28 +255,45 @@ def mappa_rete(G) -> dict:
                    for g, (c, nome) in GRUPPI_GRAFO.items()}})
 
 
-def mappa_posizionamento(df_notizie: pd.DataFrame, centroidi: pd.DataFrame) -> dict:
-    """Piano Italia-Mondo (x) / Tecnico-Legale (y): notizie come punti, ONG con il nome.
-    Le ONG senza articoli non hanno una posizione e restano fuori."""
-    c = centroidi[pd.to_numeric(centroidi['numero_articoli'], errors='coerce').fillna(0) > 0]
-    nodi = [{'nome': r.nome, 'x': round(float(r.score_geografia), 3), 'y': round(-float(r.score_tech_legale), 3),
-             'r': round(7 + min(120., float(r.numero_articoli)) ** .5 * 1.1, 1), 'gruppo': 'ONG', 'padre': None,
-             'sotto': f'{int(r.numero_articoli)} articoli', 'testo': PROFILI_ONG.get(r.nome, {}).get('descrizione', '')}
+def _conta(n: int, uno: str, molti: str) -> str:
+    return f'{n} {uno if n == 1 else molti}'
+
+
+def _perche_posizione(ong, articoli: pd.DataFrame) -> str:
+    """I numeri dietro la posizione di una ONG, in parole."""
+    mondo, legale = articoli['mondo'].dropna(), articoli['legale'].dropna()
+    parole = [f'{nome}: {", ".join(elenco)}' for nome, elenco in
+              (('giuridiche', ong.giuridiche), ('tecniche', ong.tecniche)) if elenco]
+    return (f"Luoghi: su {len(mondo)} articoli che ne citano, {(mondo < -1/3).sum()} soprattutto l'Italia, "
+            f"{(mondo.abs() <= 1/3).sum()} l'Europa o più aree, {(mondo > 1/3).sum()} il resto del mondo. "
+            f"Parole: su {len(legale)} articoli, {(legale > 0).sum()} più giuridici, {(legale < 0).sum()} più tecnici, "
+            f"{(legale == 0).sum()} in pari. Più frequenti, {'; '.join(parole)}.")
+
+
+def mappa_posizionamento(articoli: pd.DataFrame, ong: pd.DataFrame) -> dict:
+    """Piano Italia-Mondo (x) / Tecnico-Legale (y), sempre da -1 a 1: ONG nel punto medio dei
+    loro articoli con il margine di incertezza, articoli misurati su entrambi gli assi come punti."""
+    c = ong[ong['in_mappa']]
+    nodi = [{'nome': r.nome, 'x': round(r.mondo, 3), 'y': round(-r.legale, 3),
+             'margine': [round(r.margine_mondo, 3), round(r.margine_legale, 3)],
+             'r': round(7 + min(120., r.articoli) ** .5 * 1.1, 1), 'gruppo': 'ONG', 'padre': None,
+             'sotto': f"{r.articoli} articoli nell'ultimo anno",
+             'testo': _perche_posizione(r, articoli[articoli['nome_organizzazione'] == r.nome])}
             for r in c.itertuples()]
     posto = {n['nome']: i for i, n in enumerate(nodi)}
     archi = []
-    d = df_notizie.sort_values('data_pubblicazione', ascending=False, na_position='last')
-    for r in d.itertuples():
-        if r.nome_organizzazione not in posto:
-            continue
+    d = articoli[articoli['nome_organizzazione'].isin(posto)].dropna(subset=['mondo', 'legale'])
+    for r in d.sort_values('data_pubblicazione', ascending=False).itertuples():
         archi.append((posto[r.nome_organizzazione], len(nodi)))
-        nodi.append({'nome': str(r.titolo), 'x': round(float(r.score_geografia), 3),
-                     'y': round(-float(r.score_tech_legale), 3), 'r': 0.0, 'gruppo': 'Notizia', 'padre': None,
-                     'sotto': f'{r.nome_organizzazione} · {_data(r.data_pubblicazione)}', 'url': str(r.url)})
+        parole = (f'{_conta(len(r.giuridiche), "parola giuridica", "parole giuridiche")}, '
+                  f'{_conta(len(r.tecniche), "tecnica", "tecniche")}')
+        nodi.append({'nome': str(r.titolo), 'x': round(r.mondo, 3), 'y': round(-r.legale, 3), 'r': 0.0,
+                     'gruppo': 'Notizia', 'padre': None, 'url': str(r.url),
+                     'sotto': f'{r.nome_organizzazione} · {_data(r.data_pubblicazione)} · {parole}'})
     return _firma({
         'descrizione': f'Piano con {len(c)} ONG tra Italia e mondo, tecnica e diritto. Usa il menu "Vai a" per scegliere '
                        'una ONG e leggerne gli articoli.',
         'assi': {'sx': 'Italia', 'dx': 'Mondo', 'su': 'Legale', 'giu': 'Tecnico'}, 'spostabili': False,
         'nodi': nodi, 'archi': archi,
         'gruppi': {'ONG': {'colore': COLORI['ong'], 'nome': 'ONG', 'forma': 'cerchio'},
-                   'Notizia': {'colore': '#7c93b8', 'nome': 'Articoli', 'forma': 'punto'}}})
+                   'Notizia': {'colore': '#7c93b8', 'nome': 'Articoli misurati su entrambi gli assi', 'forma': 'punto'}}})

@@ -3,12 +3,14 @@ from pathlib import Path
 
 import networkx as nx
 import pandas as pd
+import pytest
 
 RADICE = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(RADICE), str(RADICE / "app")]
 import dati
 import grafici
 import tema
+from nlp.posizionamento import misura, pulisci
 
 
 def _rete():
@@ -100,14 +102,55 @@ def test_rete_le_notizie_seguono_i_temi_del_radar():
     assert {nodi[a]["nome"] for a, b in archi if b == i} == {"Access Now", "Sorveglianza"}
 
 
-def test_posizionamento_esclude_le_ong_senza_articoli():
-    ong = pd.DataFrame({"nome": ["Con", "Senza"], "score_geografia": [.5, 0], "score_tech_legale": [.2, 0],
-                        "numero_articoli": [1, 0]})
-    notizie = pd.DataFrame({"titolo": ["T"], "nome_organizzazione": ["Con"], "score_geografia": [.4],
-                            "score_tech_legale": [.1], "data_pubblicazione": ["2026-12-01"], "url": ["https://x"]})
-    m = grafici.mappa_posizionamento(notizie, ong)
-    assert [n["nome"] for n in m["nodi"]] == ["Con", "T"]
-    assert m["archi"] == [(0, 1)]
+def _articoli_ong(ong, testi, giorni_fa=10):
+    data = (pd.Timestamp.now("UTC") - pd.Timedelta(days=giorni_fa)).strftime("%Y-%m-%d")
+    return pd.DataFrame({"titolo": [f"Titolo {i}" for i in range(len(testi))], "testo_completo": testi,
+                         "nome_organizzazione": ong, "data_pubblicazione": data, "url": "https://x"})
+
+
+def test_posizione_misurata_solo_sugli_articoli_con_margine_e_soglia():
+    df = pd.concat([
+        _articoli_ong("Antigone", ["Il tribunale in Italia"] * 4 + ["Il software in Europa"]),
+        _articoli_ong("EDRi (Europa)", ["The court in Brussels"] * 4 + ["Nothing to measure"]),   # 4 utili: pochi
+        _articoli_ong("Access Now", ["The court in Brussels"] * 5, giorni_fa=400),                # troppo vecchi
+        _articoli_ong("Commissione Europea DG Connect", ["The law in Europe"] * 9)])              # non è una ONG
+    articoli, ong = dati.prepara_posizionamento(df)
+    r = ong.set_index("nome")
+    assert set(r.index) == set(dati.ONG_COLLEGABILI)
+    assert r.index[r["in_mappa"]].tolist() == ["Antigone"]
+    assert r.loc["Antigone", "mondo"] == pytest.approx(-.8) and r.loc["Antigone", "legale"] == pytest.approx(.3)
+    assert r.loc["Antigone", "margine_mondo"] == pytest.approx(2.776 * .4472 / 5 ** .5, abs=1e-3)
+    assert r.loc["EDRi (Europa)", ["articoli", "n_mondo", "n_legale"]].tolist() == [5, 4, 4]
+    assert r.loc["Access Now", "articoli"] == 0
+
+    m = grafici.mappa_posizionamento(articoli, ong)
+    assert [n["nome"] for n in m["nodi"] if n["gruppo"] == "ONG"] == ["Antigone"]
+    assert (m["nodi"][0]["x"], m["nodi"][0]["y"]) == (-.8, -.3)   # sullo schermo "legale" sta in alto
+    assert len(m["archi"]) == 5
+
+
+def test_l_area_corretta_a_mano_prevale_sui_luoghi_citati():
+    df = _articoli_ong("Antigone", ["Il tribunale in Italia"] * 5).assign(area_corretta=["Asia"] + [None] * 4)
+    assert dati.prepara_posizionamento(df)[1].set_index("nome").loc["Antigone", "mondo"] == pytest.approx(-.6)
+
+
+@pytest.mark.parametrize("testo, mondo, legale", [
+    ("Rapid scraping of undefined things", None, -.5),          # non "api" in rapid né "fine" in undefined
+    ("La causa", None, None),                                   # senza luoghi né parole non c'è un valore
+    ("A court in the United States, a law in Italy", 0, 2 / 3),
+    ("La Camera dei deputati e le telecamere", None, 0),        # "camera" da sola non è tecnica
+    ("Das KI-Migrationsverwaltungsgesetz", None, .5),
+])
+def test_misura_di_un_articolo(testo, mondo, legale):
+    m = misura(testo)
+    assert m["mondo"] == (None if mondo is None else pytest.approx(mondo))
+    assert m["legale"] == (None if legale is None else pytest.approx(legale))
+
+
+def test_la_firma_del_feed_non_conta_come_luogo():
+    testo = "A hearing. The post A hearing appeared first on European Digital Rights (EDRi) ."
+    assert misura(pulisci(testo, "EDRi (Europa)"))["mondo"] is None
+    assert misura(pulisci("Un convegno di The Good Lobby Italia", "The Good Lobby Italia"))["mondo"] is None
 
 
 def test_un_titolo_non_puo_chiudere_lo_script_dell_export():

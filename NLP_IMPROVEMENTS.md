@@ -10,11 +10,11 @@ Priorities of the whole project first, then the technical roadmap of the NLP pip
 |---|------|-------|
 | 1 | Reliable urgency score | **Not reliable yet.** Corrected twice; on items held out in the third sheet about half of those marked as relevant really are, and half of the relevant ones are found, see [below](#third-sheet-2026-12-29) |
 | 2 | Reliable themes | More precise since 2026-12-28, still weak on "Privacy e Dati" and "Piattaforme e Contenuti". *Lavoro* and *Decisioni Istituzionali* need targeted labels |
-| 3 | Linked NGO | First version on research papers (2026-12-29): named or similar, with the reason, reviewed by hand on the map. The reviews (`data/utils/legami_ricerca.csv`) are the labels to measure it, then extend it to the news, see below |
+| 3 | Linked NGO | First version on research papers (2026-12-29): named or similar, with the reason, reviewed by hand on the map. The reviews (`data/utils/legami_ricerca.csv`) are the labels to measure it. Not extended to the news, see below |
 | 4 | Early signals ("Jolly") | Planned: a few key accounts, kept apart from verified sources, see [FONTI_AGGIUNTIVE](FONTI_AGGIUNTIVE.md#early-signals-jolly) |
 | 5 | Modern, easier dashboard | Redesigned on 2026-12-29 (home page, top menu, new maps, phone layout). **Still to do:** a test with 3–5 people on real tasks |
 
-To be decided after that test: whether to keep the positioning map (largely based on hand-assigned scores) and `app/db_manager.py`.
+To be decided after that test: whether to keep `app/db_manager.py`, and whether the [positioning map](#positioning-map-2026-12-29), now measured on the articles, is useful with the few NGOs that have enough of them.
 
 ---
 
@@ -133,6 +133,24 @@ Qwen3.5-4B (Apache 2.0 weights, 3-bit file, run locally with llama.cpp) on the 1
 - Speed: about 3 s per item on a 4 GB graphics card, about 25 s on the processor alone.
 - The model does not add anything to the rules here. Its answers on the fourth sheet were saved before labelling, as a fair test on new items. A larger or fully open model (Apertus) is still untested.
 
+### Positioning map (2026-12-29)
+
+**Checked and rebuilt.** The old map ranked the NGOs on Technical–Legal exactly like the values assigned by hand (rank correlation 1.0), matched keywords inside other words ("api" in "rapid"), and placed NGOs that cite no place according to their profile. The new one (`nlp/posizionamento.py`) uses only the NGO's articles of the last 12 months:
+
+- **Italy–World:** (places in the rest of the world − Italian places) / places cited; Europe is 0. No place cited, no value.
+- **Technical–Legal:** (legal words − technical words) / (words found + 1). No word found, no value. An area corrected by hand prevails over the places cited.
+- The NGO is the mean of its articles, with a 95% interval (Student's t). It needs at least 5 usable articles on each axis; the others are listed below the map.
+
+Technical–Legal was checked on 101 articles read and judged by Claude, not by a person (`data/utils/posizionamento_giudizi.csv`). The words were chosen after reading the first group; the second was drawn later. Area under the curve, 0.5 = chance:
+
+| | First group (59) | Second group (42) |
+|---|---|---|
+| Legal vs technical | 1.00 | 1.00 (old map 0.94, its keywords alone 0.67) |
+| Legal vs all the rest | 0.97 | 0.84 |
+| Technical vs all the rest | 0.95 | 0.97 |
+
+**Limits:** only 6 technical articles in the second group; Italy–World has not been checked against judgments; the archived text is often only the opening of the article; the closing line added by WordPress feeds is removed, because it made every EDRi article cite "Europe" and every Good Lobby one "Italia". Today 7 NGOs are on the map.
+
 ## Planned Improvements
 
 ### Domain-Adapted NER
@@ -164,7 +182,9 @@ Extend the pipeline to extract subject-verb-object triples from document text, r
 
 Open follow-ups: calibrate sub-theme thresholds with targeted gold labels (a small per-sub-theme worksheet); optionally match topics across BERTopic runs (centroid similarity) to follow a candidate over time before promoting it.
 
-### Linked NGO (to be redesigned)
+### Linked NGO (dropped)
+
+Decided on 2026-12-29: no direct link between an NGO and a news item. The network map connects news to themes and themes to NGOs. The notes below are kept as a record.
 
 The "ONG collegata" label was removed on 2026-12-24: it counted generic profile keywords, and disagreed with the actual publisher in 61% of NGO documents. A reliable version should separate three facts: who **published** a document (known), who is **named** in it (exact names and aliases, whole words), and who **works on the same theme** (shared themes, shown as a suggestion, never as a link). It needs a small hand-labeled sample to measure precision before returning to the dashboard. `nlp/entity_linking.py` was removed on 2026-12-29, when the network graph moved to the radar themes.
 
@@ -179,7 +199,7 @@ Tried on 2026-12-29, on 434 news items from other sources and 590 NGO documents:
 | Similar text and a shared theme (as in `nlp/ricerca.py`, threshold 0.65) | 134 items, many wrong: one generic article takes 47 of the 67 links above 0.75 |
 | Same, without NGO articles that attract more than 3 items | 18 links above 0.73 on 16 items, mostly sensible when read |
 
-Suggested design: certain links (named, linked, same event) kept apart from proposals (similar text without the generic articles), each with its reason and confirmed or removed by hand. The threshold was chosen by reading these same examples, so it still has to be measured on about 40 judged links.
+Design considered, not adopted: certain links (named, linked, same event) kept apart from proposals (similar text without the generic articles), each with its reason and confirmed or removed by hand. The threshold was chosen by reading these same examples, so it still has to be measured on about 40 judged links.
 
 ### NGO Testimony Integration
 
@@ -211,7 +231,7 @@ Incorporate structured first-person input from monitored organisations (position
 | Cross-cutting themes *Lavoro*, *Decisioni Istituzionali* (exact terms at the start of a word) | Implemented (2026-12-28) — accuracy not measured yet |
 | Local translation EN/DE/FR → IT (`utils/traduzione.py`) | Implemented (2026-12-24) |
 | English seed terms in `temi.csv` | Implemented (2026-12-24) — hybrid micro F1 on the gold set 0.660 → 0.709 (recall 0.626 → 0.776) |
-| Linked NGO | Research papers: implemented (2026-12-29, `nlp/ricerca.py`). News: planned, see above |
+| Linked NGO | Research papers: implemented (2026-12-29, `nlp/ricerca.py`). News: dropped, see above |
 | Gazzetta Ufficiale / CJEU NLP integration | Implemented (2026-08-31) |
 | GDPR fines structured layer | Planned (scraper not yet implemented — see FONTI_AGGIUNTIVE.md) |
 | Domain-adapted NER | Planned |

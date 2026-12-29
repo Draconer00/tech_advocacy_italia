@@ -45,6 +45,7 @@ from scrapers.scraper_ong import NON_ONG
 from nlp.deduplication import deduplica_dataframe, get_embedding_model
 from nlp.allarme import valuta_urgenza
 from nlp.fatti import assegna_fatti
+from nlp.geografia import classifica_geografia
 from nlp.rilevanza import motivo_scarto
 from nlp.theme_matching import carica_temi, ha_tema_specifico, rileva_temi_batch, serializza
 
@@ -340,37 +341,7 @@ def estrai_entita(testo: str) -> list[str]:
     return deduplica_entita(list(set(entita_trovate)) + estrai_acronimi(testo))
 
 
-# Parole intere, mai sottostringhe ("usa" scattava su "causa").
-_RE_AREE = {
-    "Italia": re.compile(
-        r"\b(italia|italian[aoie]?|italy|roma|milano|agcom|agid|garante (?:della |per la )?privacy"
-        r"|palazzo chigi)\b", re.I),
-    "Europa": re.compile(
-        r"\b(ue|eu|europ\w+|bruxelles|brussels|edpb|edps|cnil|irlanda|ireland|irish|lussemburgo"
-        r"|francia|france|frances[ei]|french|germania|germany|tedesc\w+|german|spagna|spain"
-        r"|regno unito|uk|britannic\w+|britain|british|england|london|londra)\b", re.I),
-    "USA / Internazionale": re.compile(
-        r"\b(stati uniti|united states|american\w*|america|statunitens\w+|california\w*"
-        r"|washington|new york|texas|silicon valley|oltreoceano|casa bianca|white house|trump"
-        r"|canad\w+|brasil\w*|brazil\w*|afric\w+|australia\w*)\b", re.I),
-    "Asia": re.compile(
-        r"\b(cina|cines[ei]|china|chinese|giappon\w+|japan\w*|india|indian[aoie]?|corea\w*|korea\w*|asia\w*)\b",
-        re.I),
-}
-# Maiuscole obbligatorie: "usa" in italiano è un verbo, "us" in inglese un pronome.
-_RE_US = re.compile(r"\b(?:USA?\b|Usa\b|U\.S\.)")
 _AREA_ONG = {"Italia": "Italia", "Europa": "Europa", "Unione Europea": "Europa", "Regno Unito": "Europa"}
-
-
-def classifica_geografia(testo: str, predefinita: str = "Italia") -> str:
-    """Area più citata nel testo; a parità, o senza citazioni, l'area della fonte."""
-    testo = str(testo)
-    citazioni = {area: len(r.findall(testo)) for area, r in _RE_AREE.items()}
-    citazioni["USA / Internazionale"] += len(_RE_US.findall(testo))
-    massimo = max(citazioni.values())
-    if citazioni.get(predefinita, 0) == massimo:
-        return predefinita
-    return next(area for area, n in citazioni.items() if n == massimo)
 
 
 def assegna_geografia(df: pd.DataFrame, area: str | None) -> pd.Series:

@@ -144,9 +144,7 @@ PROFILI_ONG = {
         "tipo_organizzazione": "Monitoraggio Normativo",
         "area_geografica": "Unione Europea",
         "descrizione": "Monitoraggio indipendente dell'implementazione dell'AI Act",
-        "url_sito": "https://artificialintelligenceact.eu",
-        "posizione_geografica": 0.7,
-        "posizione_tipologica": 0.8
+        "url_sito": "https://artificialintelligenceact.eu"
     }
 }
 

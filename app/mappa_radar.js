@@ -1,6 +1,6 @@
 // Motore delle mappe Network e Posizionamento, comune a dashboard ed export HTML.
 // dati: {firma, css, descrizione, assi: {sx,dx,su,giu}|null, riquadri: [largo, tablet, telefono] come [w,h] (senza assi), spostabili: bool,
-//        nodi: [{nome, x, y, r, gruppo, testo, sotto, url, padre, giro, dist}],
+//        nodi: [{nome, x, y, r, gruppo, testo, sotto, url, padre, giro, dist, margine: [x, y] (incertezza, con gli assi)}],
 //        archi: [[i, j]], gruppi: {id: {colore, nome, forma: 'cerchio'|'pillola'|'punto'}}}
 // x,y: posizione nello spazio della mappa; senza assi `posti` ne ha una per ogni riquadro. I nodi con un `padre` (le notizie) gli stanno attorno: angolo e distanza.
 function mappaRadar(radice, dati) {
@@ -49,8 +49,8 @@ function mappaRadar(radice, dati) {
   function adatta() {
     let x0, x1, y0, y1, mx = stretta ? 52 : 110, su = 84, giu = 56;
     if (dati.assi) {
-      const X = nominati.map(n => n.x), Y = nominati.map(n => n.y);
-      x0 = Math.min(...X); x1 = Math.max(...X); y0 = Math.min(...Y); y1 = Math.max(...Y);
+      x0 = y0 = -1; x1 = y1 = 1;  // scala fissa: le posizioni restano confrontabili nel tempo
+      mx = stretta ? 16 : 40; su = 72; giu = 24;
     } else {
       // La rete arriva già con lo spazio per i nomi, in una disposizione per ogni larghezza di schermo.
       const q = W < 600 ? 2 : W < 1000 ? 1 : 0;
@@ -161,6 +161,13 @@ function mappaRadar(radice, dati) {
       const cx = Math.max(e.b[0], Math.min(e.b[2], e.x)), cy = Math.max(e.b[1], Math.min(e.b[3], e.y));
       ctx.strokeStyle = MUTED; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(e.x + v.tx, e.y + v.ty); ctx.lineTo(cx + v.tx, cy + v.ty); ctx.stroke();
+    }
+    for (const n of nominati) if (n.margine) {
+      const [x, y] = schermo(n), estremi = (c, m, scala, t) => [Math.max(-1, c - m), Math.min(1, c + m)].map(e => e * scala * v.k + t);
+      const [xa, xb] = estremi(n.x, n.margine[0], bx, v.tx), [ya, yb] = estremi(n.y, n.margine[1], by, v.ty);
+      ctx.globalAlpha = acceso(n) ? (n === fuoco ? 1 : .5) : spento;
+      ctx.strokeStyle = colore(n); ctx.lineWidth = n === fuoco ? 2.5 : 1.5;
+      ctx.beginPath(); ctx.moveTo(xa, y); ctx.lineTo(xb, y); ctx.moveTo(x, ya); ctx.lineTo(x, yb); ctx.stroke();
     }
     for (const n of nominati) {
       const pill = forma(n) === 'pillola';

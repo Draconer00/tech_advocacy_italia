@@ -54,7 +54,7 @@ span[data-baseweb="tag"] svg{fill:#173da8}
   [data-testid="stExpandSidebarButton"]::after{content:"Menu";font:600 1rem "IBM Plex Sans",sans-serif;color:#0c1c2e}
 }
 /* nome del sito nella barra, dove il menu lascia posto */
-@media (max-width:767px),(min-width:1340px){
+@media (max-width:767px),(min-width:1540px){
   header[data-testid="stHeader"]::after{content:"Radar Diritti Digitali";position:absolute;right:clamp(16px,3.4vw,64px);top:50%;transform:translateY(-50%);
     font:700 1.1rem "Bricolage Grotesque","IBM Plex Sans",sans-serif;letter-spacing:-.01em;color:#0c1c2e;pointer-events:none}
 }
