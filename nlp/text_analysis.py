@@ -45,7 +45,7 @@ from scrapers.scraper_ong import NON_ONG
 from nlp.deduplication import deduplica_dataframe, get_embedding_model
 from nlp.allarme import valuta_urgenza
 from nlp.rilevanza import motivo_scarto
-from nlp.theme_matching import carica_temi, rileva_temi_batch, serializza
+from nlp.theme_matching import carica_temi, ha_tema_specifico, rileva_temi_batch, serializza
 
 logger = setup_logger(__name__)
 
@@ -517,8 +517,8 @@ def processa_dataframe(df: pd.DataFrame, fonte_nome: str, area: str | None = Non
     vuota = pd.Series('', index=df.index)
     scadenze = df.get('scadenza', vuota).fillna('').astype(str)
     ong = df.get('tipo_organizzazione', vuota).fillna('').map(lambda t: bool(t) and t not in NON_ONG)
-    urgenza = [valuta_urgenza(str(t), x, o, s)
-               for t, x, o, s in zip(df['titolo'], df['testo_completo'], ong, scadenze)]
+    urgenza = [valuta_urgenza(str(t), x, o and ha_tema_specifico(m), s)
+               for t, x, o, m, s in zip(df['titolo'], df['testo_completo'], ong, df['temi_rilevati'], scadenze)]
     df['livello_allarme'] = [u[0] for u in urgenza]
     df['allarme_motivo'] = [u[1] for u in urgenza]
     df['motivo_scarto'] = [motivo_scarto(str(t), m, str(f)) for t, m, f in

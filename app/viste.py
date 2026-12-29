@@ -534,7 +534,8 @@ def vista_metodo(df_master: pd.DataFrame, stamp: str, statico: bool, scarti: pd.
         'L\'urgenza va da 1 a 5 e da 3 in su la notizia è considerata rilevante. È una somma di punti a regole: si parte da 2 '
         'e contano chi pubblica, sorveglianza, persone vulnerabili, nuove leggi, divieti, procedimenti delle '
         'autorità, attacchi e truffe in corso, importo delle sanzioni e scadenze. '
-        'Ogni scheda elenca i segnali scattati. È una stima: i pesi sono stati scelti su 145 notizie valutate da una persona.',
+        'Ogni scheda elenca i segnali scattati. È una stima: i pesi sono stati scelti su 165 notizie valutate da una persona. '
+        'Su 22 notizie tenute da parte, 4 delle 8 segnalate come rilevanti lo erano davvero.',
         f'{fmt_int(len(scarti))} documenti raccolti non sono mostrati: '
         + ', '.join(f'{esc(m).lower()} ({fmt_int(n)})' for m, n in scarti['motivo_scarto'].value_counts().items())
         + '. Restano nell\'archivio e nell\'elenco qui sotto.',

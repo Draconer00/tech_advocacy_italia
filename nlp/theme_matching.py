@@ -72,6 +72,10 @@ _RE_ENTI = re.compile(
 # Testo fisso delle pagine, presente qualunque sia l'argomento.
 _RE_TESTO_FISSO = re.compile(r"questo contenuto contiene dati personali|join the movement for privacy", re.I)
 
+# Nel testo "privacy" compare in quasi ogni notizia del settore: da sola indica il
+# soggetto soltanto nel titolo. Le espressioni precise (GDPR, dati personali) contano ovunque.
+_RE_GENERICHE = re.compile(r"(?<!data )\bprivacy\b", re.I)
+
 # Usato solo se temi.csv manca del tutto (non dovrebbe: il file è tracciato).
 _TEMI_FALLBACK = {
     'Privacy e Dati': ['privacy', 'gdpr', 'dati personali'],
@@ -158,6 +162,11 @@ def carica_gerarchia(percorso: str = _PERCORSO_TEMI) -> dict[str, str]:
     reg = carica_registro_temi(percorso)
     attivi = reg[(reg['stato'] == 'attivo') & (reg['padre'] != '')]
     return dict(zip(attivi['tema'], attivi['padre']))
+
+
+def ha_tema_specifico(temi_rilevati: str) -> bool:
+    """True se c'è almeno un tema oltre a quello ampio e ai trasversali."""
+    return bool(set(str(temi_rilevati).split('|')) - {'', TEMA_GENERALE} - TEMI_TRASVERSALI)
 
 
 def macro_temi(percorso: str = _PERCORSO_TEMI) -> list[str]:
@@ -259,6 +268,7 @@ def testo_principale(titolo: str, testo: str) -> str:
     # Le newsletter del Garante contengono più notizie: conta solo il titolo.
     corpo = '' if testo.startswith('NEWSLETTER N.') else testo.removeprefix(titolo)
     corpo = _RE_TESTO_FISSO.sub(' ', corpo)[:INIZIO_TESTO]
+    corpo = _RE_GENERICHE.sub(' ', _RE_ENTI.sub(' ', corpo))
     return _RE_ENTI.sub(' ', f'{titolo}. {corpo}' if titolo else corpo)
 
 

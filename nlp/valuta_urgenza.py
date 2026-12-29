@@ -4,8 +4,8 @@ Confronta urgenza e scarto automatici con le notizie valutate a mano
     python nlp/valuta_urgenza.py [file di etichette]
 I pesi sono stati scelti guardando queste stesse etichette, quindi il risultato
 è ottimistico: alla prima prova sulle 47 di etichette_2026-12_verifica.csv la
-precisione era 0,35 e non 0,62 (NLP_IMPROVEMENTS.md). Ora anche quelle sono state
-usate per scegliere le regole.
+precisione era 0,35 e non 0,62 (NLP_IMPROVEMENTS.md). Ora anche quelle, e la parte
+'taratura' di etichette_2026-12_foglio3.csv, sono state usate per scegliere le regole.
 """
 import glob
 import os

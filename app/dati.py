@@ -37,15 +37,16 @@ CARTELLA_PROCESSED = os.path.join(CARTELLA_ROOT, 'data', 'processed')
 CARTELLA_RAW = os.path.join(CARTELLA_ROOT, 'data', 'raw')
 PERCORSO_FEEDBACK = os.path.join(CARTELLA_PROCESSED, 'training_data_feedback.csv')
 PERCORSO_ETICHETTE = os.path.join(CARTELLA_ROOT, 'data', 'utils', 'etichette_2026-12.csv')
-# Secondo foglio: contiene anche il giudizio del radar al momento della misura.
-PERCORSO_VERIFICA = os.path.join(CARTELLA_ROOT, 'data', 'utils', 'etichette_2026-12_verifica.csv')
+# Secondo e terzo foglio: compilati quando i temi trasversali esistevano già.
+PERCORSI_ETICHETTE_COMPLETE = [os.path.join(CARTELLA_ROOT, 'data', 'utils', f'etichette_2026-12_{n}.csv')
+                               for n in ('verifica', 'foglio3')]
 PERCORSO_POSIZIONI_ONG = os.path.join(CARTELLA_PROCESSED, 'ong_posizioni_permanenti.csv')
 
 
 def _leggi_etichette() -> pd.DataFrame:
     """Notizie valutate a mano (url -> urgenza, temi): prevalgono sulle regole."""
     parti = [pd.DataFrame(columns=['url', 'urgenza', 'temi', 'con_trasversali'])]
-    for percorso, con_trasversali in ((PERCORSO_ETICHETTE, False), (PERCORSO_VERIFICA, True)):
+    for percorso, con_trasversali in [(PERCORSO_ETICHETTE, False)] + [(p, True) for p in PERCORSI_ETICHETTE_COMPLETE]:
         if os.path.exists(percorso):
             df = pd.read_csv(percorso, dtype=str, keep_default_na=False, usecols=['url', 'urgenza', 'temi'])
             parti.append(df.assign(con_trasversali=con_trasversali))

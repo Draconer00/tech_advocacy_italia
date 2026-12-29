@@ -10,6 +10,7 @@ import dati
 from utils.feedback_schema import append_correzioni
 from nlp.allarme import importo_sanzione, valuta_urgenza
 from nlp.rilevanza import motivo_scarto
+from nlp.theme_matching import ha_tema_specifico
 
 
 @pytest.mark.parametrize("titolo, testo, ong, livello", [
@@ -31,6 +32,9 @@ from nlp.rilevanza import motivo_scarto
     ("Campagna di phishing a tema INPS", "", False, 3),
     ("Tech Monopolies | EFFector 38.21", "", True, 2),
     ("The KIDS Act and facial recognition of refugees", "", True, 5),  # il massimo resta 5
+    ("AI platform illegally surveils workers", "", True, 4),
+    ("Report on atrocity crimes online", "", True, 4),
+    ("Open Source Policy Summit 2027", "", True, 2),
     ("Smart toys", "NEWSLETTER N. 558 sorveglianza di massa", False, 2),  # parla di altre notizie
     ("Titolo", "x" * 500 + " spyware", False, 2),  # solo l'inizio del testo
 ])
@@ -63,6 +67,12 @@ def test_importo_sanzione(testo, importo):
 ])
 def test_motivo_scarto(titolo, temi, testata, motivo):
     assert motivo_scarto(titolo, temi, testata) == motivo
+
+
+@pytest.mark.parametrize("temi, atteso", [
+    ("Diritti Digitali", False), ("Diritti Digitali|Lavoro", False), ("", False), ("Diritti Digitali|Minori", True)])
+def test_bonus_ong_solo_su_un_tema_specifico(temi, atteso):
+    assert ha_tema_specifico(temi) is atteso
 
 
 def test_scarti_nascosti_ma_consultabili(tmp_path, monkeypatch):
@@ -107,7 +117,7 @@ def test_un_voto_1_non_rimette_in_vista(tmp_path, monkeypatch):
         tmp_path / "et.csv", index=False)
     monkeypatch.setattr(dati, "CARTELLA_PROCESSED", str(tmp_path))
     monkeypatch.setattr(dati, "PERCORSO_ETICHETTE", str(tmp_path / "et.csv"))
-    monkeypatch.setattr(dati, "PERCORSO_VERIFICA", str(tmp_path / "manca.csv"))
+    monkeypatch.setattr(dati, "PERCORSI_ETICHETTE_COMPLETE", [])
     assert dati._leggi_processed("x")["url"].tolist() == ["b"]
 
 
@@ -116,7 +126,7 @@ def test_una_correzione_arriva_a_tutte_le_sezioni(tmp_path, monkeypatch):
     monkeypatch.setattr(dati, "CARTELLA_PROCESSED", str(tmp_path))
     monkeypatch.setattr(dati, "PERCORSO_FEEDBACK", str(tmp_path / "fb.csv"))
     monkeypatch.setattr(dati, "PERCORSO_ETICHETTE", str(tmp_path / "et.csv"))
-    monkeypatch.setattr(dati, "PERCORSO_VERIFICA", str(tmp_path / "manca.csv"))
+    monkeypatch.setattr(dati, "PERCORSI_ETICHETTE_COMPLETE", [])
     monkeypatch.setattr(dati, "carica_documenti_manuali", pd.DataFrame)
     vecchia = (pd.Timestamp.now() - pd.Timedelta(days=90)).strftime("%Y-%m-%d")
     csv = tmp_path / "ong_analyzed.csv"

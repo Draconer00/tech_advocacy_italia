@@ -18,6 +18,8 @@ _REGOLE = {
     "Auguri o promozione": re.compile(
         r"\b(?:buone feste|buon natale|auguri|black friday|sotto l.alb?ero|scont[oi]|coupon"
         r"|offert[ae] (?:speciale|lancio)|a (?:soli|partire da) \d+|\d+ ?€ al mese)\b", re.I),
+    "Offerta di lavoro": re.compile(
+        r"\b(?:job (?:opening|offer|vacancy)|we.re hiring|stellenausschreibung|cerchiamo personale)\b", re.I),
     "Atto formale": re.compile(
         r"\b(?:ordre du jour|ordine del giorno|co\.re\.com\.|tabelle relative al pluralismo|determina \d+/\d+/(?:dda|dtc|drs))"
         r"|^(?:decisione see|rettifica)\b", re.I),

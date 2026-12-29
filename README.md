@@ -60,7 +60,7 @@ tech_advocacy_italia/
 │   ├── processed/             ← NLP-enriched CSV + SQLite database (git-ignored)
 │   └── utils/                 ← config (tracked): nlp_blacklist.csv, feeds.csv (RSS registry), temi.csv (theme registry),
 │                                 temi_gold_worksheet.csv + GOLD_ISTRUZIONI.md (theme gold set and labeling guide),
-│                                 etichette_2026-12.csv (98 news items rated by hand: urgency and themes)
+│                                 etichette_2026-12*.csv (188 news items rated by hand: urgency and themes)
 │
 ├── utils/
 │   ├── archivio.py            ← append-only merge with the private archive
@@ -107,7 +107,7 @@ Each document is processed through the following stages:
 4. **Geographic classification** — rule-based: for institutions, the area of the issuing body; for NGOs, press and feeds, the area cited most in the text (whole words), falling back to the area of the source
 5. **Deduplication** — one document per URL (latest version, translated if available). Similar but distinct acts are kept. Entities within a document are merged with `SequenceMatcher` at threshold 0.85
 6. **Thematic tagging (hybrid)** — specific themes are looked for only in the title and the first 300 characters, with the names of institutions masked ("Garante Privacy"); a term mentioned further on only gives the umbrella theme. Each document is tagged using a curated lexicon (`data/utils/temi.csv`): an **exact** match at the start of a word (deterministic: `sorveglian` finds "sorveglianza", `fined` does not match "undefined"; acronyms written in UPPERCASE, such as `AI` or `NIS2`, match only as whole words) plus a **semantic** embedding match (sentence-transformers cosine ≥ threshold) that recovers synonyms, paraphrases, and other languages the literal match misses. Method (`esatto`/`semantico`/`da_sottotema`/`tema_ampio`), score, and matched seed term are stored per tag so the classification stays auditable. Themes are organised in two levels (macro-themes and sub-themes) — see [Themes and Sub-themes](#themes-and-sub-themes)
-7. **Urgency 1–5** — rules (`nlp/allarme.py`): starts from 2 and adds or removes points for publisher (NGO), surveillance, vulnerable people, new laws, bans, proceedings by authorities, attacks and scams under way, size of the fine and deadlines; bills not yet under examination and promotional items lose points. 3 and above is relevant. The signals are stored with the score. Weights were hand-picked on 145 labeled items, so measured accuracy is optimistic
+7. **Urgency 1–5** — rules (`nlp/allarme.py`): starts from 2 and adds or removes points for publisher (an NGO, only when the item has a specific theme), surveillance, vulnerable people, new laws, bans, proceedings by authorities, attacks and scams under way, size of the fine and deadlines; bills not yet under examination and promotional items lose points. 3 and above is relevant. The signals are stored with the score. Weights were hand-picked on 145 labeled items, so measured accuracy is optimistic
 8. **Discard** — rules (`nlp/rilevanza.py`): greetings and offers, formal acts, excluded sources, no theme. Nothing is deleted: discarded documents stay in the archive and are listed, with the reason, in the dashboard's Metodo tab
 
 ---
@@ -222,7 +222,7 @@ All model outputs are correctable from the dashboard. Corrections are appended t
 
 Two smaller human-curated inputs work the same way, each kept in its own file so the append-only NLP-generated CSVs are never hand-edited: NGO documents added manually from the Campagne ONG tab (`data/processed/ong_manual_entries.csv`, merged in at read time by the dashboard) and the per-NGO curated keyword profile used by the Network Temi tab (`data/config/ong_keywords_profilo.csv`, timestamped backup on every edit).
 
-The theme registry follows the same principle: sub-themes are curated by a person from the Topic Emergenti tab (see [Themes and Sub-themes](#themes-and-sub-themes)), and the theme gold set (`data/utils/temi_gold_worksheet.csv`) is labeled by hand following `data/utils/GOLD_ISTRUZIONI.md`. Neither is ever filled in automatically. News rated by hand (`data/utils/etichette_2026-12.csv`: urgency 1–5 and themes) overrides the rules in every section, themes included; urgency 1 with no theme means "do not show".
+The theme registry follows the same principle: sub-themes are curated by a person from the Topic Emergenti tab (see [Themes and Sub-themes](#themes-and-sub-themes)), and the theme gold set (`data/utils/temi_gold_worksheet.csv`) is labeled by hand following `data/utils/GOLD_ISTRUZIONI.md`. Neither is ever filled in automatically. News rated by hand (`data/utils/etichette_2026-12*.csv`: urgency 1–5 and themes) overrides the rules in every section, themes included; urgency 1 with no theme means "do not show".
 
 ---
 

@@ -6,7 +6,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from nlp.deduplication import deduplica_dataframe
-from nlp.theme_matching import carica_temi, rileva_temi_batch, temi_lessicali
+from nlp.theme_matching import carica_temi, rileva_temi_batch, temi_lessicali, testo_principale as principale
 from nlp.text_analysis import assegna_geografia, classifica_geografia, estrai_acronimi
 from scrapers.scraper_gpdp import estrai_data_pubblicazione
 
@@ -108,3 +108,12 @@ def test_proposte_di_legge_tra_le_decisioni():
     for testo in ("Disegno di legge C.3130", "Il Parlamento adotta la proposta di direttiva", "The CNIL fined Criteo"):
         assert temi_lessicali(testo, temi), testo
     assert temi_lessicali("Undefined rules, a billion users", temi) == {}
+
+
+def test_privacy_da_sola_conta_solo_nel_titolo():
+    temi = carica_temi()
+    trova = lambda titolo, testo: "Privacy e Dati" in temi_lessicali(principale(titolo, testo), temi)
+    assert trova("Apple inciampa sulla privacy", "")
+    assert not trova("Bar e clienti", "Una questione di privacy per tutti")
+    assert trova("Bar e clienti", "Reclamo per violazione del GDPR")
+    assert "Cybersicurezza" in temi_lessicali("Violazione dei dati: multa a X", temi)

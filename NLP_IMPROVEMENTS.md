@@ -8,7 +8,7 @@ Priorities of the whole project first, then the technical roadmap of the NLP pip
 
 | # | Goal | State |
 |---|------|-------|
-| 1 | Reliable urgency score | Rules corrected on 2026-12-28 after the first unseen measurement (about 1 in 3 items marked as relevant really was). The effect on new items is **still to be measured**, see [below](#measurement-on-unseen-labels-2026-12-28) |
+| 1 | Reliable urgency score | **Not reliable yet.** Corrected twice; on items held out in the third sheet about half of those marked as relevant really are, and half of the relevant ones are found, see [below](#third-sheet-2026-12-29) |
 | 2 | Reliable themes | More precise since 2026-12-28, still weak on "Privacy e Dati" and "Piattaforme e Contenuti". *Lavoro* and *Decisioni Istituzionali* need targeted labels |
 | 3 | Linked NGO | First version on research papers (2026-12-29): named or similar, with the reason, reviewed by hand on the map. The reviews (`data/utils/legami_ricerca.csv`) are the labels to measure it, then extend it to the news, see below |
 | 4 | Early signals ("Jolly") | Planned: a few key accounts, kept apart from verified sources, see [FONTI_AGGIUNTIVE](FONTI_AGGIUNTIVE.md#early-signals-jolly) |
@@ -24,7 +24,7 @@ To be decided after that test: whether to keep the positioning map (largely base
 |-----------|-------------|
 | NER | General-purpose Italian model (`it_core_news_md`) underperforms on legal and regulatory terminology; regulatory body names and jurisdiction-specific acronyms are frequently misclassified |
 | Geographic classification | Rule-based matching; does not handle implicit geographic references or multilingual abbreviations |
-| Urgency 1–5 | Point-based rules tuned on 145 items labeled by one person: they miss news phrased without the listed words, recognise words and not meaning, and are expected to work worse on unseen items than on the ones used for tuning |
+| Urgency 1–5 | Point-based rules tuned on 165 items labeled by one person: they miss news phrased without the listed words, recognise words and not meaning, and are expected to work worse on unseen items than on the ones used for tuning |
 | Themes | Specific themes on hand-made labels (2026-12-28): precision 0.31 / recall 0.54 on the 91 general items, 0.80 / 0.71 on the older gold set, which was picked on borderline cases. "Privacy e Dati" and "Piattaforme e Contenuti" remain the weakest |
 | Translation | Translate-then-process approach for non-Italian sources introduces information loss |
 | Topic structure | TF-IDF keywords reflect term frequency but do not capture stable thematic clusters across the corpus. Mitigated on three fronts: (a) documents are tagged against a curated theme lexicon (`data/utils/temi.csv`) with a **hybrid** matcher — exact lexical + semantic embedding (`nlp/theme_matching.py`) — persisted as `temi_rilevati`/`temi_dettaglio`; (b) an unsupervised **BERTopic discovery layer** (`nlp/topic_discovery.py`) surfaces emergent clusters *not* in the lexicon; (c) the lexicon is a **two-level registry** (10 stable macro-themes + dynamic sub-themes) so a discovered topic can be promoted to a tracked sub-theme after human review. TF-IDF itself now excludes HTML/web junk tokens. Remaining limits: new sub-themes are uncalibrated until the gold set covers them, and BERTopic topic IDs are not stable across runs (a promoted sub-theme records its source topic's keywords, not just the ID) |
@@ -47,6 +47,24 @@ To be decided after that test: whether to keep the positioning map (largely base
 Main causes: bills just tabled score 3 but were all rated 1 (4 of 4); an NGO as publisher is enough to reach 3, yet only 2 of 7 such items were relevant; 3 of the 10 relevant items carry no signal at all (active exploits, phishing, liability for AI). Once used to change the rules, these labels stop being an unbiased measure.
 
 **Correction made the same day** (`nlp/allarme.py`): bills not yet under examination −2; the name of an act already in force ("Digital Services Act") and the verb "act" no longer count as a new law; new signals for attacks under way (+2), scams under way (+1) and proceedings opened by an authority (+1); newsletters and conferences −1. On the second sheet, now a tuning set, precision goes from 7/22 to 9/17 and recall from 7/10 to 9/10; on the first sheet nothing changes (21/34 and 21/26). Some new signals rest on one or two labels, so these figures are optimistic. The NGO point was kept: without it the first sheet loses 5 of the 21 relevant items found.
+
+---
+
+## Third Sheet (2026-12-29)
+
+43 items labeled by hand, drawn mostly from NGOs, "Privacy e Dati", "Lavoro" and "Decisioni Istituzionali", and split before labeling: 20 for tuning, 23 opened once after the rules were final.
+
+Changes: the NGO point counts only if the item has a specific theme; events, open letters and reader guides lose a point; mass violence and "surveils" add one; "privacy" alone counts only in the title; data breaches moved from "Privacy e Dati" to "Cybersicurezza"; stricter semantic thresholds for three themes; new terms for "Sorveglianza", "Decisioni Istituzionali" and "Privacy e Dati"; job offers hidden.
+
+| Shown items | Tuning labels, before → after | Held-out items, before → after |
+|---|---|---|
+| Marked ≥ 3 and really relevant | 36 of 60 → 35 of 51 | 6 of 13 → 4 of 8 |
+| Relevant items found | 36 of 44 → 35 of 44 | 6 of 8 → 4 of 8 |
+| Specific and cross-cutting themes, F1 | 0.44 → 0.51 | 0.43 → 0.44 |
+
+**The gain seen on the tuning labels is not confirmed on held-out items**: there are fewer false alarms, but two relevant items are lost, and themes are unchanged. With 22 shown items the uncertainty is very wide (weighted precision 0.52, 95% interval 0.08–0.87). Items marked ≥ 3 in the whole corpus drop from 662 to 518. On the old theme gold set F1 is stable (0.75 → 0.74).
+
+Word rules seem close to their limit: relevance often depends on meaning (a veto, a patent proposal) and not on a listed word. The next step to test is a simple model trained on the labels, compared with the rules on new items.
 
 ---
 

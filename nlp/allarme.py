@@ -8,7 +8,8 @@ scattati resta in allarme_motivo, così chi legge può verificare il punteggio.
 I segnali si cercano nel titolo e all'inizio del testo, mai in tutto il
 documento: una parola citata a metà di un articolo lungo non dice di che si tratta.
 
-Pesi scelti a mano sulle 145 notizie etichettate il 2026-12-28 (due fogli);
+Pesi scelti a mano sulle notizie etichettate il 2026-12-28 e il 2026-12-29 (tre fogli,
+tranne le 23 del terzo tenute da parte per la verifica);
 `python nlp/valuta_urgenza.py` misura quanto il punteggio segue quelle etichette.
 """
 import re
@@ -35,11 +36,13 @@ _NON_NUOVA = "".join(rf"(?<!\b{p} )" for p in (
 # (segnale, punti, regex, solo nel titolo)
 _SEGNALI = [
     ("Sorveglianza o strumenti intrusivi", 1, re.compile(
-        r"\b(?:surveillance|sorveglianza|spyware|facial recognition|riconoscimento facciale|biometric\w*|phone cracking"
+        r"\b(?:surveillance|surveils?|sorveglianza|spyware|facial recognition|riconoscimento facciale|biometric\w*|phone cracking"
         r"|cellebrite|europol|license plate|chat control|predictive policing|polizia predittiva)\b", re.I), False),
     ("Persone vulnerabili", 1, re.compile(
         r"\b(?:refugees?|rifugiat[io]|asylum|migrant[is]?|immigration|journalists?|giornalist[aei]|activists?|attivist[aei]"
         r"|minorenn[ei]|(?:un|do|tre|quattor|quin|se)dicenn[ei]|minor[ei] coinvolt[io])\b", re.I), False),
+    ("Violenze gravi", 1, re.compile(
+        r"\b(?:genocid\w*|atrocit\w*|war crimes?|crimin[ei] di guerra)\b", re.I), False),
     ("Riforma o nuova legge", 1, re.compile(
         rf"\b(?:reform|riforma|{_NON_NUOVA}(?-i:Acts?|ACT)|bill|disegno di legge|proposta di (?:regolamento|direttiva|legge)|bans?)\b", re.I), True),
     # Stato scritto da scraper_senato.py: la maggior parte dei testi depositati si ferma lì.
@@ -56,7 +59,8 @@ _SEGNALI = [
     ("Informativo o promozionale", -1, re.compile(
         r"\b(?:podcast|annual report|rapporto annuale|relazione annuale|review 20\d\d|edri-gram|newsletter|webinar|workshop|vademecum"
         r"|consigli|suggerimenti|challenge|elett[oa]|audizione|faq|agenda"
-        r"|effector|reflections|sintesi riepilogativa|seminario|convegno|conference)\b", re.I), True),
+        r"|effector|reflections|sintesi riepilogativa|seminario|convegno|conference|summit|forum|festival"
+        r"|open letter|lettera aperta|alternative report|means for you|need to know|now what)\b", re.I), True),
 ]
 
 
@@ -84,11 +88,12 @@ def _punti_sanzione(importo: float) -> tuple[int, str]:
 
 def valuta_urgenza(titolo: str, testo: str, ong: bool = False, scadenza: str = "",
                    oggi: date | None = None) -> tuple[int, str]:
-    """(punteggio 1-5, segnali scattati con i punti)."""
+    """(punteggio 1-5, segnali scattati con i punti). `ong`: pubblicata da un'ONG
+    su un tema specifico; se tocca solo il tema ampio il bonus non vale."""
     # Le newsletter del Garante contengono più notizie: l'inizio non riguarda il titolo.
     corpo = "" if testo.startswith("NEWSLETTER N.") else testo.removeprefix(titolo)[:INIZIO_TESTO]
     insieme = f"{titolo}\n{corpo}"
-    segnali = [("ONG", 1)] if ong else []
+    segnali = [("ONG su un tema specifico", 1)] if ong else []
     if (importo := importo_sanzione(titolo)) is not None:
         punti, nome = _punti_sanzione(importo)
         segnali.append((nome, punti))
