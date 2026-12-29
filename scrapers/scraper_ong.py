@@ -2,11 +2,12 @@
 Scraper per le organizzazioni della società civile (ONG): legge i loro feed RSS
 e aggiunge a ogni notizia il profilo di chi l'ha pubblicata.
 """
+import hashlib
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scrapers.comune import data_voce, documento, salva, scarica_feed
+from scrapers.comune import articolo_voce, data_voce, documento, salva, scarica_feed
 
 # Profilo di ciascuna ONG monitorata: tipo, area geografica e
 # descrizione. Registro pubblico e trasparente: chiunque può proporre modifiche
@@ -185,10 +186,15 @@ def scarica_ong() -> list[dict]:
         for voce in voci:
             # Il testo resta grezzo, HTML compreso: lo ripulisce nlp/text_analysis.py.
             titolo = voce.get("title", "")
+            testo, articolo = f"{titolo} {voce.get('summary', '')}", articolo_voce(voce)
+            # L'articolo intero sta a parte: urgenza e temi sono tarati sul sommario. Fa parte
+            # dell'impronta, così l'archivio riconosce come nuova la versione che lo contiene.
+            extra = {"hash_contenuto": hashlib.sha256(f"{testo}|{articolo}".encode()).hexdigest()} if articolo else {}
             notizie.append(documento(
-                "ong", "comunicato", titolo, f"{titolo} {voce.get('summary', '')}", voce.get("link", ""),
+                "ong", "comunicato", titolo, testo, voce.get("link", ""),
                 data_voce(voce), nome_organizzazione=nome, tipo_organizzazione=profilo["tipo_organizzazione"],
-                area_geografica=profilo["area_geografica"], descrizione_organizzazione=profilo["descrizione"]))
+                area_geografica=profilo["area_geografica"], descrizione_organizzazione=profilo["descrizione"],
+                articolo_completo=articolo, **extra))
     return notizie
 
 

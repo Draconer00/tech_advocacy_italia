@@ -129,6 +129,14 @@ def test_posizione_misurata_solo_sugli_articoli_con_margine_e_soglia():
     assert len(m["archi"]) == 5
 
 
+def test_gli_articoli_di_una_ong_sono_dal_piu_recente():
+    oggi = pd.Timestamp.now("UTC")
+    date = [(oggi - pd.Timedelta(days=g)).strftime(f) for g, f in
+            ((40, "%a, %d %b %Y %H:%M:%S +0000"), (5, "%Y-%m-%d"), (90, "%a, %d %b %Y %H:%M:%S +0000"))]
+    df = _articoli_ong("Antigone", ["Il tribunale in Italia"] * 3).assign(data_pubblicazione=date)
+    assert dati.prepara_posizionamento(df)[0]["titolo"].tolist() == ["Titolo 1", "Titolo 0", "Titolo 2"]
+
+
 def test_l_area_corretta_a_mano_prevale_sui_luoghi_citati():
     df = _articoli_ong("Antigone", ["Il tribunale in Italia"] * 5).assign(area_corretta=["Asia"] + [None] * 4)
     assert dati.prepara_posizionamento(df)[1].set_index("nome").loc["Antigone", "mondo"] == pytest.approx(-.6)

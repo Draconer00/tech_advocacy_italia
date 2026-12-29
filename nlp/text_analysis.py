@@ -358,7 +358,10 @@ def assegna_geografia(df: pd.DataFrame, area: str | None) -> pd.Series:
         riserva = df["nome_testata"].map(dict(zip(feeds["nome"], feeds["area"]))).fillna("Italia")
     else:
         riserva = pd.Series("Italia", index=df.index)
-    return pd.Series([classifica_geografia(t, r) for t, r in zip(df["testo_completo"], riserva)], index=df.index)
+    testi = df["testo_completo"]
+    if "articolo_completo" in df.columns:
+        testi = df["articolo_completo"].where(df["articolo_completo"] != "", testi)
+    return pd.Series([classifica_geografia(t, r) for t, r in zip(testi, riserva)], index=df.index)
 
 
 def _tipo_sqlite(dtype) -> str:
@@ -450,6 +453,8 @@ def processa_dataframe(df: pd.DataFrame, fonte_nome: str, area: str | None = Non
     # keyword, embedding, temi) lavora sul testo pulito. Il raw non si tocca.
     originale = df['testo_completo'].fillna('').astype(str)
     df['testo_completo'] = originale.apply(pulisci_html)
+    if 'articolo_completo' in df.columns:  # solo per luoghi, posizionamento e ricerca: temi e urgenza sono tarati sul sommario
+        df['articolo_completo'] = df['articolo_completo'].fillna('').astype(str).apply(pulisci_html)
     if 'titolo' in df.columns:
         df['titolo'] = df['titolo'].apply(lambda t: pulisci_html(t) if isinstance(t, str) else t)
     n_puliti = int((df['testo_completo'] != originale).sum())

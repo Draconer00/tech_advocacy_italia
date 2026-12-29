@@ -100,3 +100,9 @@ def test_vista_senza_risultati_e_con_scarti():
     assert "Nessuna notizia trovata" in blocchi[0].html
     assert blocchi[1].titolo == "Tra i documenti scartati (1)"
     assert "Togliendo i filtri ne trovi 3" in viste.vista_cerca(vuota, 20, vuota, senza_filtri=3)[0].html
+
+
+def test_si_cerca_anche_nell_articolo_intero():
+    indice = cerca.prepara(pd.DataFrame([{"titolo": "Un titolo", "testo": "Breve", "data": None, "url": "u",
+                                          "articolo": "In fondo si parla di biometria"}]))
+    assert len(cerca.cerca(indice, cerca.analizza("biometria", []))) == 1

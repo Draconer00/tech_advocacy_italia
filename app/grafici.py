@@ -283,7 +283,7 @@ def mappa_posizionamento(articoli: pd.DataFrame, ong: pd.DataFrame) -> dict:
     posto = {n['nome']: i for i, n in enumerate(nodi)}
     archi = []
     d = articoli[articoli['nome_organizzazione'].isin(posto)].dropna(subset=['mondo', 'legale'])
-    for r in d.sort_values('data_pubblicazione', ascending=False).itertuples():
+    for r in d.itertuples():
         archi.append((posto[r.nome_organizzazione], len(nodi)))
         parole = (f'{_conta(len(r.giuridiche), "parola giuridica", "parole giuridiche")}, '
                   f'{_conta(len(r.tecniche), "tecnica", "tecniche")}')

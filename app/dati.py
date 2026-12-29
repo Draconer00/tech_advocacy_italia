@@ -191,7 +191,7 @@ FONTI_UNIFICATE: list[tuple[str, str, str, str, str, str | None]] = [
 # dell'organizzazione (ground truth del publisher).
 
 COLONNE_UNIFICATE = ['data', 'titolo', 'fonte', 'tipo', 'categoria', 'canale', 'sottofonte', 'url',
-                     'ambito_geografico', 'livello_allarme', 'allarme_motivo', 'temi', 'entita', 'testo', 'manuale', 'titolo_originale', 'fatto']
+                     'ambito_geografico', 'livello_allarme', 'allarme_motivo', 'temi', 'entita', 'testo', 'articolo', 'manuale', 'titolo_originale', 'fatto']
 
 _TIPO_FONTE_A_CATEGORIA = {
     'istituzionale': 'Ufficiale', 'media': 'Stampa',
@@ -238,6 +238,7 @@ def _riga_unificata(row, fonte: str, tipo: str, categoria: str, canale: str, sot
         'temi': _pulito(row.get('temi_rilevati', '')),
         'entita': _entita(row.get('Entita_Coinvolte')),
         'testo': _pulito(row.get('testo_completo', '')),
+        'articolo': _pulito(row.get('articolo_completo', '')),
         'manuale': _pulito(row.get('fonte', '')) == 'manuale',
         'titolo_originale': _pulito(row.get('titolo_originale', '')),
         'fatto': _pulito(row.get('fatto', '')),
@@ -646,9 +647,11 @@ def prepara_posizionamento(df_ong: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataF
     di incertezza; `in_mappa` se ne ha abbastanza su entrambi gli assi."""
     date = pd.to_datetime(df_ong['data_pubblicazione'], errors='coerce', format='mixed', utc=True)
     inizio = pd.Timestamp.now('UTC') - pd.Timedelta(days=GIORNI_PROFILO)
-    d = df_ong[df_ong['nome_organizzazione'].isin(ONG_COLLEGABILI) & (date >= inizio)].copy()
-    misure = [misura(pulisci(f'{titolo}\n{testo}', ong)) for titolo, testo, ong in
-              zip(d['titolo'].fillna(''), d['testo_completo'].fillna(''), d['nome_organizzazione'])]
+    # Ordine sulla data letta, non sul testo: i feed la scrivono in formati diversi.
+    d = df_ong.assign(_data=date)[(date >= inizio) & df_ong['nome_organizzazione'].isin(ONG_COLLEGABILI)]
+    d = d.sort_values('_data', ascending=False, kind='stable', ignore_index=True)
+    misure = [misura(pulisci(f"{r['titolo']}\n{_pulito(r.get('articolo_completo')) or _pulito(r['testo_completo'])}",
+                             r['nome_organizzazione'])) for r in d.to_dict('records')]
     for campo in (*ASSI_POSIZIONE, 'luoghi', 'giuridiche', 'tecniche'):
         d[campo] = pd.Series([m[campo] for m in misure], index=d.index, dtype=float if campo in ASSI_POSIZIONE else object)
     if 'area_corretta' in d.columns:

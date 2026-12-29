@@ -132,6 +132,8 @@ def senza_equivalenti(concetti: list[Concetto], esclusi) -> list[Concetto]:
 def prepara(df: pd.DataFrame) -> pd.DataFrame:
     """Aggiunge i testi normalizzati, da calcolare una volta sola."""
     df = df.reset_index(drop=True).copy()
+    if 'articolo' in df.columns:  # dove il feed lo dà, si cerca nell'articolo intero
+        df['testo'] = (df['testo'].fillna('') + ' ' + df['articolo'].fillna('')).str.strip()
     for campo in CAMPI:
         df[campo] = (df[campo].fillna('').astype(str).map(lambda t: unicodedata.normalize('NFC', t))
                      if campo in df.columns else '')

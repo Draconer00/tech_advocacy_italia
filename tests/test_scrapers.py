@@ -6,9 +6,11 @@ import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scrapers import comune, scraper_dati_aperti as aperti
+from nlp.deduplication import deduplica_dataframe
+from scrapers import comune, scraper_dati_aperti as aperti, scraper_ong
 from scrapers.scraper_feeds import e_rilevante
 from scrapers.scraper_ong import FONTI_ONG, PROFILI_ONG
+from utils.archivio import sincronizza
 
 RSS = b"""<rss version="2.0"><channel><title>t</title><item><title>A &amp; B</title>
 <link>/uno</link><description>&lt;p&gt;Ciao&lt;/p&gt;</description></item></channel></rss>"""
@@ -125,3 +127,32 @@ def test_un_elenco_incompleto_non_vale_come_verifica(monkeypatch):
 ])
 def test_consultazione_in_tema(titoli, testo_it, testo_en, argomenti, atteso):
     assert aperti.consultazione_in_tema(titoli, testo_it, testo_en, argomenti) is atteso
+
+
+@pytest.mark.parametrize("voce, atteso", [
+    ({"summary": "Breve", "content": [{"value": "<p>Testo completo</p>"}]}, "<p>Testo completo</p>"),
+    ({"summary": "Un sommario lungo", "content": [{"value": "<div><img src='x.png' alt=''></div>"}]}, ""),
+    ({"summary": "Solo sommario"}, ""),
+    ({}, ""),
+])
+def test_articolo_completo_solo_se_dice_piu_del_sommario(voce, atteso):
+    assert comune.articolo_voce(voce) == atteso
+
+
+def test_l_articolo_intero_aggiorna_l_archivio_senza_cambiare_il_sommario(monkeypatch, tmp_path):
+    voce = {"title": "Titolo", "summary": "Breve", "link": "u"}
+    raccolte = iter([[voce], [voce | {"content": [{"value": "Articolo intero"}]}], [voce]])
+    monkeypatch.setattr(scraper_ong, "FONTI_ONG", {"Antigone": "x"})
+    monkeypatch.setattr(scraper_ong, "scarica_feed", lambda fonti: {"Antigone": next(raccolte)})
+    archivio = tmp_path / "archivio"
+    archivio.mkdir()
+    esiti = []
+    for giorno in range(3):  # solo sommario, poi l'articolo, poi di nuovo solo sommario
+        raw = tmp_path / str(giorno)
+        raw.mkdir()
+        pd.DataFrame(scraper_ong.scarica_ong()).to_csv(raw / "ong_sample.csv", index=False)
+        esiti.append(sincronizza(raw, archivio)["ong_sample.csv"])
+    assert esiti == [(1, 1), (2, 1), (2, 0)]
+    righe = pd.read_csv(archivio / "ong_sample.csv", keep_default_na=False)
+    assert righe["id_univoco"].nunique() == 1 and righe["testo_completo"].tolist() == ["Titolo Breve"] * 2
+    assert deduplica_dataframe(righe)["articolo_completo"].tolist() == ["Articolo intero"]

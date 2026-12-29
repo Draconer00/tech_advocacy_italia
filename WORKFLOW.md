@@ -33,7 +33,7 @@ Extracts enforcement decisions and rulings from garanteprivacy.it. Resolves HTML
 ```bash
 python scrapers/scraper_ong.py
 ```
-Aggregates RSS feeds from 15 civil society organisations. Duplicates are resolved by URL downstream. Output: `data/raw/ong_sample.csv`.
+Aggregates RSS feeds from 15 civil society organisations. `testo_completo` is the title plus the feed summary; when the feed also carries the whole article (9 of 15), it goes in `articolo_completo`. Duplicates are resolved by URL downstream. Output: `data/raw/ong_sample.csv`.
 
 ### European Regulators
 ```bash

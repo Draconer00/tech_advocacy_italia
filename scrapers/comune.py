@@ -121,6 +121,12 @@ def leggi_voce(voce) -> tuple[str, str]:
     return pulisci_html(voce.get("title", "")), pulisci_html(voce.get("summary", voce.get("description", "")))
 
 
+def articolo_voce(voce) -> str:
+    """Testo completo dell'articolo, HTML com'è, se il feed lo pubblica e dice più del sommario; altrimenti ""."""
+    completo = max((c.get("value") or "" for c in voce.get("content", [])), key=len, default="")
+    return completo if len(pulisci_html(completo)) > len(pulisci_html(voce.get("summary", ""))) else ""
+
+
 def data_voce(voce) -> str:
     return voce.get("published", voce.get("updated", ""))
 
