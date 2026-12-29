@@ -8,8 +8,12 @@ scattati resta in allarme_motivo, così chi legge può verificare il punteggio.
 I segnali si cercano nel titolo e all'inizio del testo, mai in tutto il
 documento: una parola citata a metà di un articolo lungo non dice di che si tratta.
 
-Pesi scelti a mano sulle notizie etichettate il 2026-12-28 e il 2026-12-29 (tre fogli,
-tranne le 23 del terzo tenute da parte per la verifica);
+Conta anche il tipo di notizia. Impatto alto: decisioni, sanzioni, report, ricerche,
+appelli e campagne. Impatto basso: riflessioni, curiosità e passaggi intermedi di un
+procedimento, che valgono meno della sua conclusione.
+
+Pesi scelti a mano sulle notizie etichettate il 2026-12-28 e il 2026-12-29 (tre fogli);
+il tipo di notizia segue i criteri indicati da chi le ha valutate.
 `python nlp/valuta_urgenza.py` misura quanto il punteggio segue quelle etichette.
 """
 import re
@@ -33,6 +37,8 @@ _NON_NUOVA = "".join(rf"(?<!\b{p} )" for p in (
     "digital services", "digital markets", "data governance", "the data", "eu data", "ai", "artificial intelligence",
     "cyber resilience", "online safety", "must", "should", "to"))
 
+DECISIONE, PASSAGGIO = "Sentenza o decisione finale", "Passaggio intermedio di un procedimento"
+
 # (segnale, punti, regex, solo nel titolo)
 _SEGNALI = [
     ("Sorveglianza o strumenti intrusivi", 1, re.compile(
@@ -48,7 +54,7 @@ _SEGNALI = [
     # Stato scritto da scraper_senato.py: la maggior parte dei testi depositati si ferma lì.
     ("Disegno di legge non ancora in esame", -2, re.compile(r"\bStato: (?:assegnato \(no esame\)|da assegn)", re.I), False),
     ("Procedimento di un'autorità", 1, re.compile(
-        r"\b(?:designates|starts enforcing|preliminarily finds|in breach of|opens? (?:formal )?(?:proceedings|investigation|inquiry)"
+        r"\b(?:designates|starts enforcing|preliminarily finds|in breach of|investigates|opens? (?:formal )?(?:proceedings|investigation|inquiry)"
         r"|(?:apre|avvia|avviat[ao]|aperta) (?:un[a']? ?)?(?:istruttoria|indagine|procediment\w+))\b", re.I), True),
     ("Attacco informatico in corso", 2, re.compile(
         r"\b(?:sfruttament[oi] attiv[oi]|sfruttat[aoei] attivamente|actively exploited|active exploitation"
@@ -56,6 +62,22 @@ _SEGNALI = [
     ("Truffa in corso", 1, re.compile(r"\b(?:phishing|smishing|truff[ae]|falso rimborso)\b", re.I), True),
     ("Divieto o blocco", 1, re.compile(
         r"\b(?:divieto|vietat[aoei]|vieta|blocca(?:no|t[aoei])?|stop a[il]?|non può più|banned)\b", re.I), True),
+    (DECISIONE, 1, re.compile(
+        r"\b(?:sentenza|ruling|(?<!non-)judgment|settlement|condannat[ao]|strikes? down|struck down|(?:court|cjeu)(?=:)|veto(?:es|ed)?|signed into law"
+        r"|court (?:strikes?|rules?|orders?|blocks?|finds?|confirms?|upholds?|says)"
+        r"|(?:corte|tribunale|consulta|cassazione) (?:\w+ ){0,3}(?:vieta|condanna|ordina|boccia|annulla|stabilisce|conferma))\b", re.I), True),
+    (PASSAGGIO, -1, re.compile(
+        r"\b(?:advocate general|avvocat[oa] generale|green lights?|class action|complaints?|lawsuits?|sues|reclam[oi]|ricors[oi]"
+        r"|amicus|hearing|udienza|rinviat[ao])\b", re.I), True),
+    ("Report o ricerca", 1, re.compile(
+        r"\b(?:new report|report(?=:)|report (?:finds|shows|reveals|exposes)|(?:nuovo )?rapporto(?=:)|(?<!tenders: )study|studio(?=:)"
+        r"|nuov[ao] (?:studio|ricerca|rapporto)|new (?:study|research)|inchiesta|findings|nostre indagini)\b", re.I), True),
+    ("Appello o campagna", 1, re.compile(
+        r"\b(?:petition|petizione|sign (?:the|our)|firma (?:la|ora|l')|take action|call to action|urges?|demands?|calls? on"
+        r"|(?:launch\w*|lancia\w*) (?:\w+ ){0,3}(?:campaign|campagna))\b", re.I), True),
+    ("Riflessione o curiosità", -1, re.compile(
+        r"\?\W*$|^(?:why|how|what|when|perch[eé]|come|cosa|quando)\b|\b(?:interview|intervista|riflession[ei]|explained|spiegat[ao])\b",
+        re.I), True),
     ("Informativo o promozionale", -1, re.compile(
         r"\b(?:podcast|annual report|rapporto annuale|relazione annuale|review 20\d\d|edri-gram|newsletter|webinar|workshop|vademecum"
         r"|consigli|suggerimenti|challenge|elett[oa]|audizione|faq|agenda"
@@ -101,6 +123,10 @@ def valuta_urgenza(titolo: str, testo: str, ong: bool = False, scadenza: str = "
         trovato = regex.search(titolo if solo_titolo else insieme)
         if trovato:
             segnali.append((f"{nome}: «{trovato.group(0).lower()}»", punti))
+    # La conclusione di un procedimento conta più del reclamo o della causa citati accanto.
+    nomi = " ".join(n for n, _ in segnali)
+    if any(x in nomi for x in (DECISIONE, "Procedimento di un'autorità", "Sanzione")):
+        segnali = [s for s in segnali if not s[0].startswith(PASSAGGIO)]
     if scadenza:
         giorni = (date.fromisoformat(scadenza) - (oggi or date.today())).days
         if giorni >= 0:

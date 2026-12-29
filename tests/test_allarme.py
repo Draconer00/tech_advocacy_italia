@@ -37,6 +37,15 @@ from nlp.theme_matching import ha_tema_specifico
     ("Open Source Policy Summit 2027", "", True, 2),
     ("Smart toys", "NEWSLETTER N. 558 sorveglianza di massa", False, 2),  # parla di altre notizie
     ("Titolo", "x" * 500 + " spyware", False, 2),  # solo l'inizio del testo
+    # Tipo di notizia: la conclusione vale più del passaggio intermedio.
+    ("Court strikes down data retention law", "", False, 3),
+    ("noyb files class action against X", "", False, 1),
+    ("CJEU: Meta loses noyb complaint", "", False, 3),  # la decisione annulla il passaggio
+    ("New report on online tracking", "", False, 3),
+    ("NGOs urge the EU to act", "", False, 3),
+    ("Call for tenders: Study on marketplaces", "", False, 2),
+    ("Why your phone knows you", "", True, 2),
+    ("L'algoritmo decide per noi?", "", False, 1),
 ])
 def test_urgenza(titolo, testo, ong, livello):
     assert valuta_urgenza(titolo, testo, ong)[0] == livello
@@ -153,7 +162,7 @@ def test_una_correzione_arriva_a_tutte_le_sezioni(tmp_path, monkeypatch):
     assert notizie_rete() == ["Alfa", "Beta"]
     assert unificati["livello_allarme"].tolist() == [5, 5]  # vince anche sul foglio di etichette
     assert unificati["ambito_geografico"].tolist() == ["Asia", "Europa"]
-    assert dati.ong_come_unificato(ong)["livello_allarme"].tolist() == [5, 5]
+    assert dati.ong_come_unificato(ong, pd.DataFrame())["livello_allarme"].tolist() == [5, 5]
     assert ong["Ambito_Geografico"].tolist() == ["Asia", "Europa"]  # posizionamento
     assert dati.carica_dati_per_analisi_temporale()["temi_rilevati"].tolist() == [
         "Lavoro", "Minori|Diritti Digitali|Lavoro"]

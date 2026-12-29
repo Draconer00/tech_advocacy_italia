@@ -76,6 +76,9 @@
 .rd .ent{font-size:.82rem;color:var(--muted)}
 .rd .ent+.ent::before{content:"· "}
 .rd .doc-foot{font-size:.84rem;color:var(--muted)} .rd .doc-foot:empty{display:none}
+.rd .doc-fatto{font-size:.88rem;color:var(--muted);border-top:1px solid var(--line);padding-top:8px}
+.rd .doc-fatto summary{cursor:pointer;font-weight:600}
+.rd .doc-fatto ul{margin:8px 0 0;padding-left:18px} .rd .doc-fatto li{margin:0 0 6px;overflow-wrap:anywhere}
 
 .rd .tbl-wrap{overflow:auto;max-width:100%}
 .rd .tbl-scroll{max-height:560px}

@@ -400,7 +400,7 @@ def pagina_ong():
             ong_selezionate = st.multiselect("Organizzazioni", options=sorted(ong_con_documenti),
                                              placeholder="Tutte", key=filtro('organizzazioni')) or list(ong_con_documenti)
     df_ong_vista = dati.ong_come_unificato(df_ong[df_ong['nome_organizzazione'].isin(ong_selezionate)]
-                                           if not df_ong.empty else df_ong)
+                                           if not df_ong.empty else df_ong, df_master)
     rendi(V.vista_ong(df_ong_vista, len(ong_selezionate)))
 
     with strumenti_operatore('ong'):

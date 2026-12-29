@@ -190,7 +190,7 @@ FONTI_UNIFICATE: list[tuple[str, str, str, str, str, str | None]] = [
 # dell'organizzazione (ground truth del publisher).
 
 COLONNE_UNIFICATE = ['data', 'titolo', 'fonte', 'tipo', 'categoria', 'canale', 'sottofonte', 'url',
-                     'ambito_geografico', 'livello_allarme', 'allarme_motivo', 'temi', 'entita', 'testo', 'manuale', 'titolo_originale']
+                     'ambito_geografico', 'livello_allarme', 'allarme_motivo', 'temi', 'entita', 'testo', 'manuale', 'titolo_originale', 'fatto']
 
 _TIPO_FONTE_A_CATEGORIA = {
     'istituzionale': 'Ufficiale', 'media': 'Stampa',
@@ -239,6 +239,7 @@ def _riga_unificata(row, fonte: str, tipo: str, categoria: str, canale: str, sot
         'testo': _pulito(row.get('testo_completo', '')),
         'manuale': _pulito(row.get('fonte', '')) == 'manuale',
         'titolo_originale': _pulito(row.get('titolo_originale', '')),
+        'fatto': _pulito(row.get('fatto', '')),
     }
 
 
@@ -432,7 +433,24 @@ def prepara_master(df_unificato: pd.DataFrame) -> pd.DataFrame:
     """Vista master: deduplicata per (titolo, fonte, url), più recente prima."""
     df = df_unificato.drop_duplicates(subset=['titolo', 'fonte', 'url'], keep='first').copy()
     df['data'] = pd.to_datetime(df['data'], errors='coerce', format='mixed', utc=True).dt.date
-    return df.sort_values('data', ascending=False, na_position='last').reset_index(drop=True)
+    return _raggruppa_fatti(df.sort_values('data', ascending=False, na_position='last').reset_index(drop=True))
+
+
+def _raggruppa_fatti(df: pd.DataFrame) -> pd.DataFrame:
+    """Per le notizie sullo stesso fatto (nlp/fatti.py): `ordine_fatto`, 0 per quella da
+    mostrare per prima, e `altre`, l'elenco delle altre. Precede la più urgente; a parità,
+    istituzioni e ONG prima della stampa, poi il testo più lungo."""
+    df['ordine_fatto'] = 0
+    df['altre'] = [[] for _ in range(len(df))]
+    for _, g in df[df['fatto'] != ''].groupby('fatto'):
+        g = g.assign(livello=pd.to_numeric(g['livello_allarme'], errors='coerce').fillna(1),
+                     diretta=g['categoria'].isin(['Ufficiale', 'Società civile']), lunghezza=g['testo'].str.len())
+        g = g.sort_values(['livello', 'diretta', 'lunghezza'], ascending=False, kind='stable')
+        voci = g[['titolo', 'url', 'fonte', 'sottofonte', 'livello']].to_dict('records')
+        for k, riga in enumerate(g.index):
+            df.at[riga, 'ordine_fatto'] = k
+            df.at[riga, 'altre'] = voci[:k] + voci[k + 1:]
+    return df
 
 
 # Intervalli della Panoramica. L'export usa INTERVALLO_EXPORT (dati statici).
@@ -865,9 +883,10 @@ def data_aggiornamento() -> datetime | None:
     return datetime.fromtimestamp(max(os.path.getmtime(f) for f in file)) if file else None
 
 
-def ong_come_unificato(df_ong: pd.DataFrame) -> pd.DataFrame:
+def ong_come_unificato(df_ong: pd.DataFrame, df_master: pd.DataFrame) -> pd.DataFrame:
     """Documenti ONG (compresi quelli inseriti a mano) nel formato della vista
-    unificata, per le schede documento della scheda Campagne ONG."""
+    unificata, per le schede documento della scheda Campagne ONG. Le altre notizie
+    sullo stesso fatto si prendono da df_master, che comprende tutte le fonti."""
     if df_ong.empty:
         return pd.DataFrame(columns=COLONNE_UNIFICATE)
     righe = [_riga_unificata(r, str(r.get('nome_organizzazione', 'Organizzazione')), 'Comunicato ONG',
@@ -875,4 +894,9 @@ def ong_come_unificato(df_ong: pd.DataFrame) -> pd.DataFrame:
              for _, r in df_ong.iterrows()]
     df = pd.DataFrame(righe)
     df['data'] = pd.to_datetime(df['data'], errors='coerce', format='mixed', utc=True).dt.date
+    if df_master.empty:
+        return _raggruppa_fatti(df)
+    gruppi = df_master[df_master['fatto'] != ''].drop_duplicates('url').set_index('url')
+    df['ordine_fatto'] = df['url'].map(gruppi['ordine_fatto']).fillna(0).astype(int)
+    df['altre'] = [a if isinstance(a, list) else [] for a in df['url'].map(gruppi['altre'])]
     return df

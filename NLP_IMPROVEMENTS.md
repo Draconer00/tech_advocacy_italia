@@ -86,6 +86,34 @@ Logistic regression, SVM and random forest on the 140 shown items with a label (
 
 Worth retrying at about 300 labels. A language model that reads the meaning is the untested alternative.
 
+### Reasons sheet (2026-12-29): no rule changed
+
+33 labelled items on which the rater and the radar disagree, with the reason for the vote.
+
+- **Votes 3 and above (13 items): usable.** Reasons are spread: useful to NGOs (4), sets a precedent (3), changes rules or rights (3), affects many people (2). One vote was withdrawn (3 → 1) and is updated in `etichette_2026-12_verifica.csv`.
+- **Votes 1 and 2 (20 items): not usable yet.** 16 have the same reason, "useful to NGOs", which belongs to the other menu. Clarified by the rater the same day, see below.
+- **Signals suggested by the usable half**, each tried as +1 on the 140 labelled and visible items (today 39 right out of 59 flagged, 39 found out of 51): guidance and opinions from authorities 42/64 and 42/51, but on 5 items only; government or ministry in the title 41/63; courts 40/62; vetoes and approvals 41/62. All were tried on the items that suggested them, so the real gain would be smaller. None adopted.
+- **The rater is consistent**: among 75 pairs of similar labelled items, 9 fall on opposite sides of the relevance threshold. One is the same fine reported by two sources (Xandr, votes 4 and 1).
+
+### Type of news and same event (2026-12-29)
+
+Criteria given by the rater: decisions, fines, reports, research, calls to action and campaigns have a high impact; curiosities, reflections and further reading have a low one, even when useful to NGOs. A ruling counts more than an update on the proceeding. News about the same event must be grouped, but each item keeps its own score.
+
+**Urgency** (`nlp/allarme.py`), on the 140 labelled and visible items: from 39 right out of 59 flagged to 41 out of 58, found 39 → 41 out of 51. All the labels were used for tuning, so this is optimistic. In the whole corpus relevant items go from 518 to 491.
+
+| Signal | Points | Relevant among the labelled |
+|---|---|---|
+| Final decision (ruling, veto, settlement) | +1 | 5 of 7 |
+| Report or research | +1 | 3 of 4 |
+| Appeal or campaign | +1 | no labelled item: follows the rater's criterion, not measured |
+| Reflection or curiosity | −1 | 0 of 6 |
+| Intermediate step (complaint, class action, AG opinion) | −1 | 0 of 4 |
+
+- **Fines keep the scale by amount.** The rater calls fines high impact, but gave 1 or 2 to 9 of the 11 under 5 million. To be confirmed.
+- **Depth is not in the score.** The text length measures what the feed gives, not the depth: relevant NGO items are 10 of 27 among texts over 2,000 characters and 21 of 34 among shorter ones. It only breaks ties when choosing which item of a group to show first.
+
+**Same event** (`nlp/fatti.py`): similarity alone fails (most pairs above 0.75 share the topic, not the event), so rare words shared by the titles are required too. Thresholds were set by reading the candidate pairs: 24 groups, 51 items, 1 wrong group (two NIS2 articles). Some real pairs are missed, mainly when titles share no names.
+
 ---
 
 ## Planned Improvements

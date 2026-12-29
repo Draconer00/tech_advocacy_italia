@@ -162,7 +162,7 @@ def vista_home(df: pd.DataFrame, dati_raw: dict) -> list:
             [Pannello('Documenti per canale', [Html(tema.rd(tema.hbars(per_canale)))],
                       sottotitolo='Canale di raccolta (scraper)')],
         ], pesi=[1.35, 1]),
-        Html(tema.rd(tema.sottotitolo('Ultimi 12 eventi') + tema.doc_cards(df, 12))),
+        Html(tema.rd(tema.sottotitolo('Ultimi 12 eventi') + tema.doc_cards(df, 12, raggruppa=True))),
         Dettagli('Tabella · ultimi 50 eventi', [Tabella(
             df[['data', 'categoria', 'fonte', 'tipo', 'titolo', 'livello_allarme']].head(50),
             formati={'data': 'data'},
@@ -214,7 +214,7 @@ def vista_ong(df_ong_unif: pd.DataFrame, n_organizzazioni: int) -> list:
                                    (fmt_int(n_organizzazioni), 'organizzazioni selezionate')]))),
         Colonne([
             [Pannello('Documenti per organizzazione', [Html(tema.rd(tema.hbars(per_ong, 'ong')))])],
-            [Pannello('Più recenti', [Html(tema.rd(tema.doc_cards(d, 6, una_colonna=True)))])],
+            [Pannello('Più recenti', [Html(tema.rd(tema.doc_cards(d, 6, una_colonna=True, raggruppa=True)))])],
         ], pesi=[1, 1.15]),
         Html(tema.rd(tema.sottotitolo('Documenti per organizzazione'))),
         Selettore("Scegli un'ONG per il dettaglio", gruppi, chiave='ong_dettaglio'),
@@ -565,8 +565,14 @@ def vista_metodo(df_master: pd.DataFrame, stamp: str, statico: bool, scarti: pd.
         'L\'urgenza va da 1 a 5 e da 3 in su la notizia è considerata rilevante. È una somma di punti a regole: si parte da 2 '
         'e contano chi pubblica, sorveglianza, persone vulnerabili, nuove leggi, divieti, procedimenti delle '
         'autorità, attacchi e truffe in corso, importo delle sanzioni e scadenze. '
-        'Ogni scheda elenca i segnali scattati. È una stima: i pesi sono stati scelti su 165 notizie valutate da una persona. '
-        'Su 22 notizie tenute da parte, 4 delle 8 segnalate come rilevanti lo erano davvero.',
+        'Conta anche il tipo di notizia: decisioni, report e appelli aggiungono un punto, riflessioni e passaggi '
+        'intermedi di un procedimento lo tolgono. '
+        'Ogni scheda elenca i segnali scattati. È una stima: i pesi sono stati scelti su 188 notizie valutate da una persona. '
+        'Le regole precedenti, su 22 notizie tenute da parte, ne segnalavano 8 come rilevanti e 4 lo erano davvero; '
+        'quelle attuali non sono ancora state misurate su notizie nuove.',
+        'Le notizie sullo stesso fatto sono collegate se escono a pochi giorni di distanza, hanno nomi in comune nel titolo '
+        'e testi simili. Ognuna tiene la propria urgenza; quella mostrata per prima è la più urgente. '
+        'Il collegamento è automatico e può sbagliare o mancare.',
         f'{fmt_int(len(scarti))} documenti raccolti non sono mostrati: '
         + ', '.join(f'{esc(m).lower()} ({fmt_int(n)})' for m, n in scarti['motivo_scarto'].value_counts().items())
         + '. Restano nell\'archivio e nell\'elenco qui sotto.',

@@ -183,13 +183,13 @@ Urgency, discards and themes are rules, so every change can be measured. Three h
 | `data/utils/temi_gold_worksheet.csv` | themes, 110 documents | tuning themes. "Diritti Digitali" is used here in its old narrow sense, so it is not evaluated |
 | `data/utils/etichette_2026-12.csv` | urgency and themes, 98 documents | tuning urgency, discards and themes |
 | `data/utils/etichette_2026-12_verifica.csv` | urgency and themes, 47 documents | measured on 2026-12-28 ([results](NLP_IMPROVEMENTS.md#measurement-on-unseen-labels-2026-12-28)), then used for tuning urgency: **no longer an unbiased measure** |
-| `data/utils/etichette_2026-12_foglio3.csv` | urgency and themes, 43 documents, split in advance (`parte`) | `taratura` (20) for tuning, `verifica` (23) opened once on 2026-12-29 ([results](NLP_IMPROVEMENTS.md#third-sheet-2026-12-29)): next time new labels are needed |
+| `data/utils/etichette_2026-12_foglio3.csv` | urgency and themes, 43 documents, split in advance (`parte`) | `taratura` (20) for tuning, `verifica` (23) opened once on 2026-12-29 ([results](NLP_IMPROVEMENTS.md#third-sheet-2026-12-29)), then used for tuning the type of news: **new labels are needed for the next measure** |
 
 The third set is a random sample by group (shown/hidden, urgency, publisher), with the radar's answers frozen before labeling (`radar_*` columns) and the sampling weights (`peso`). Repeat the same method with new documents whenever the rules change a lot.
 
 **When changing a rule**
 
-1. Edit the rule: `nlp/allarme.py` (urgency), `nlp/rilevanza.py` (discards), `data/utils/temi.csv` (themes).
+1. Edit the rule: `nlp/allarme.py` (urgency), `nlp/rilevanza.py` (discards), `data/utils/temi.csv` (themes), `nlp/fatti.py` (same event).
 2. Look at which documents gain or lose a theme, or appear and disappear, before trusting the averages.
 3. Rerun and measure:
    ```bash

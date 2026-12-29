@@ -44,6 +44,7 @@ from scrapers.scraper_gpdp import estrai_data_pubblicazione
 from scrapers.scraper_ong import NON_ONG
 from nlp.deduplication import deduplica_dataframe, get_embedding_model
 from nlp.allarme import valuta_urgenza
+from nlp.fatti import assegna_fatti
 from nlp.rilevanza import motivo_scarto
 from nlp.theme_matching import carica_temi, ha_tema_specifico, rileva_temi_batch, serializza
 
@@ -528,6 +529,25 @@ def processa_dataframe(df: pd.DataFrame, fonte_nome: str, area: str | None = Non
     return df
 
 
+def collega_fatti(processati: dict[str, pd.DataFrame]) -> None:
+    """Aggiunge la colonna `fatto` a ogni DataFrame ({nome: df}): stesso codice per le
+    notizie sullo stesso fatto, anche di fonti diverse. Gli scarti non si collegano."""
+    parti = []
+    for nome, df in processati.items():
+        df['fatto'] = ''
+        d = df[df['motivo_scarto'].fillna('') == '']
+        editore = d.get('nome_organizzazione', pd.Series(index=d.index, dtype=object)).fillna(
+            d.get('nome_testata', pd.Series(index=d.index, dtype=object))).fillna('')
+        parti.append(pd.DataFrame({'url': d['url'], 'titolo': d['titolo'], 'testo_completo': d['testo_completo'],
+                                   'data': d['data_pubblicazione'], 'origine': nome, 'editore': editore, 'riga': d.index}))
+    tutte = pd.concat(parti, ignore_index=True)
+    tutte['fatto'] = assegna_fatti(tutte, get_embedding_model())
+    for nome, g in tutte[tutte['fatto'] != ''].groupby('origine'):
+        processati[nome].loc[g['riga'], 'fatto'] = g['fatto'].values
+    trovate = tutte.loc[tutte['fatto'] != '', 'fatto']
+    logger.info("Stesso fatto: %d notizie in %d gruppi", len(trovate), trovate.nunique())
+
+
 def main() -> None:
     """Pipeline NLP principale — processa tutte le fonti elencate in `fonti`."""
     cartella_raw = os.path.join(_SCRIPT_DIR, '..', 'data', 'raw')
@@ -549,11 +569,11 @@ def main() -> None:
         {'nome': 'Blog/Newsletter',      'file_raw': 'feeds_sample.csv',       'file_processed': 'feeds_analyzed.csv'},
     ]
 
+    processati: dict[str, pd.DataFrame] = {}
     all_entities: list[str] = []  # raccolta per il report di qualità NLP finale
 
     for fonte in fonti:
         percorso_raw = os.path.join(cartella_raw, fonte['file_raw'])
-        percorso_processed = os.path.join(cartella_processed, fonte['file_processed'])
 
         if not os.path.exists(percorso_raw):
             logger.info("File %s non trovato, salto questa fonte", fonte['file_raw'])
@@ -577,10 +597,14 @@ def main() -> None:
 
         # Rigenerazione completa dal raw (append-only): il CSV processato è solo
         # una cache derivata, quindi regole e temi nuovi valgono per tutto lo storico.
-        df_finale = df_processato
+        processati[fonte['file_raw'].removesuffix('_sample.csv')] = df_processato.reset_index(drop=True)
 
-        df_finale.to_csv(percorso_processed, index=False)
-        logger.info("Salvato: %s | Totale: %d record", percorso_processed, len(df_finale))
+    if processati:
+        collega_fatti(processati)
+    for nome, df in processati.items():
+        percorso_processed = os.path.join(cartella_processed, f'{nome}_analyzed.csv')
+        df.to_csv(percorso_processed, index=False)
+        logger.info("Salvato: %s | Totale: %d record", percorso_processed, len(df))
 
     logger.info("Aggiornamento database SQLite...")
     percorso_db = os.path.join(_SCRIPT_DIR, '..', 'data', 'tech_advocacy.db')

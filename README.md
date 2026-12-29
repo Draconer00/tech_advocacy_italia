@@ -35,6 +35,7 @@ tech_advocacy_italia/
 ├── nlp/                       ← NLP processing layer
 │   ├── text_analysis.py       ← spaCy NER, TF-IDF, geography, themes (main pipeline)
 │   ├── allarme.py             ← urgency score 1–5: rules that add up points, with the reasons
+│   ├── fatti.py               ← links news items about the same event, across sources
 │   ├── rilevanza.py           ← discard rules and excluded sources, with the reason
 │   ├── valuta_urgenza.py      ← compares urgency and discards with the hand-made labels
 │   ├── ricerca.py             ← themes of the papers and their links to the NGOs, with the reason
@@ -108,8 +109,9 @@ Each document is processed through the following stages:
 4. **Geographic classification** — rule-based: for institutions, the area of the issuing body; for NGOs, press and feeds, the area cited most in the text (whole words), falling back to the area of the source
 5. **Deduplication** — one document per URL (latest version, translated if available). Similar but distinct acts are kept. Entities within a document are merged with `SequenceMatcher` at threshold 0.85
 6. **Thematic tagging (hybrid)** — specific themes are looked for only in the title and the first 300 characters, with the names of institutions masked ("Garante Privacy"); a term mentioned further on only gives the umbrella theme. Each document is tagged using a curated lexicon (`data/utils/temi.csv`): an **exact** match at the start of a word (deterministic: `sorveglian` finds "sorveglianza", `fined` does not match "undefined"; acronyms written in UPPERCASE, such as `AI` or `NIS2`, match only as whole words) plus a **semantic** embedding match (sentence-transformers cosine ≥ threshold) that recovers synonyms, paraphrases, and other languages the literal match misses. Method (`esatto`/`semantico`/`da_sottotema`/`tema_ampio`), score, and matched seed term are stored per tag so the classification stays auditable. Themes are organised in two levels (macro-themes and sub-themes) — see [Themes and Sub-themes](#themes-and-sub-themes)
-7. **Urgency 1–5** — rules (`nlp/allarme.py`): starts from 2 and adds or removes points for publisher (an NGO, only when the item has a specific theme), surveillance, vulnerable people, new laws, bans, proceedings by authorities, attacks and scams under way, size of the fine and deadlines; bills not yet under examination and promotional items lose points. 3 and above is relevant. The signals are stored with the score. Weights were hand-picked on 145 labeled items, so measured accuracy is optimistic
-8. **Discard** — rules (`nlp/rilevanza.py`): greetings and offers, formal acts, excluded sources, no theme. Nothing is deleted: discarded documents stay in the archive and are listed, with the reason, in the dashboard's Metodo tab
+7. **Urgency 1–5** — rules (`nlp/allarme.py`): starts from 2 and adds or removes points for publisher (an NGO, only when the item has a specific theme), surveillance, vulnerable people, new laws, bans, proceedings by authorities, attacks and scams under way, size of the fine and deadlines. The type of news also counts: final decisions, reports and appeals gain a point; reflections, curiosities and intermediate steps of a proceeding lose one. Bills not yet under examination and promotional items lose points. 3 and above is relevant. The signals are stored with the score. Weights were hand-picked on the 188 labeled items, so measured accuracy is optimistic
+8. **Same event** — rules (`nlp/fatti.py`): items published within 14 days whose titles share rare words (names, figures) and whose openings are similar get the same code. Fines of different amounts, numbered acts and issues of a series are never linked. Nothing is merged: each item keeps its own urgency, the dashboard shows the most urgent first and lists the others under it
+9. **Discard** — rules (`nlp/rilevanza.py`): greetings and offers, formal acts, excluded sources, no theme. Nothing is deleted: discarded documents stay in the archive and are listed, with the reason, in the dashboard's Metodo tab
 
 ---
 
@@ -212,6 +214,7 @@ Columns added by `text_analysis.py` on top of each source's raw schema:
 | `Ambito_Geografico` | Geographic scope classification |
 | `livello_allarme` | Urgency 1–5 (rules); 3 is the relevance threshold |
 | `allarme_motivo` | Signals behind the score, with their points |
+| `fatto` | Code shared by the items about the same event (empty = no other item) |
 | `motivo_scarto` | Why the document is not shown in the dashboard (empty = shown) |
 | `temi_rilevati` | Digital-rights themes tagged on the document (pipe-separated) |
 | `temi_dettaglio` | JSON trace per theme: `{tema, metodo (esatto/semantico/da_sottotema/tema_ampio), score, seme}` for auditability |

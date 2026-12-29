@@ -187,7 +187,7 @@ def costruisci_schede(stamp: str) -> tuple[dict[str, list], pd.DataFrame]:
     ong_tutte = sorted(ong_con_doc)
     schede['ong'] = ([V.testata_ong()] + V.avviso_ong_mancanti(sorted(set(PROFILI_ONG) - ong_con_doc))
                      + ([V.filtri_attivi([('Organizzazioni', 'tutte')])] if ong_tutte else [])
-                     + V.vista_ong(dati.ong_come_unificato(df_ong), len(ong_tutte)))
+                     + V.vista_ong(dati.ong_come_unificato(df_ong, df_master), len(ong_tutte)))
 
     # Ricerca
     df_ricerca = dati.carica_ricerca()

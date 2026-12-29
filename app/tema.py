@@ -315,12 +315,32 @@ def doc_card(r: dict, estratto: int = 0) -> str:
     return (f'<article class="doc{" doc-alto" if alto else ""}"><div class="doc-top">'
             f'<span class="doc-src">{sorgente}</span><time>{_data_it(r.get("data"))}</time></div>'
             f'<h4>{h4}</h4>{txt}<div class="doc-tags">{chips}{pills}</div>{ents}'
-            f'<div class="doc-foot">{piede}</div></article>')
+            f'<div class="doc-foot">{piede}</div>{_stesso_fatto(r.get("altre") or [])}</article>')
 
 
-def doc_cards(df: pd.DataFrame, n: int | None = 12, una_colonna: bool = False, estratto: int = 0) -> str:
+def _stesso_fatto(altre: list[dict]) -> str:
+    if not altre:
+        return ''
+    voci = []
+    for a in altre:
+        url, titolo = str(a.get('url') or ''), esc(a.get('titolo'))
+        if url.lower().startswith('http'):
+            titolo = f'<a href="{esc(url)}" target="_blank" rel="noopener">{titolo}</a>'
+        voci.append(f'<li>{titolo}<br>{esc(a.get("sottofonte") or a.get("fonte"))} · urgenza {int(a["livello"])}/5</li>')
+    conta = "Un'altra notizia" if len(altre) == 1 else f'Altre {len(altre)} notizie'
+    return f'<details class="doc-fatto"><summary>{conta} sullo stesso fatto</summary><ul>{"".join(voci)}</ul></details>'
+
+
+def doc_cards(df: pd.DataFrame, n: int | None = 12, una_colonna: bool = False, estratto: int = 0,
+              raggruppa: bool = False) -> str:
+    """raggruppa: una sola scheda per fatto, al posto della sua notizia più recente."""
     if df.empty:
         return vuoto('Nessun documento con i filtri correnti.')
+    if raggruppa and 'fatto' in df.columns:
+        chiave = df['fatto'].where(df['fatto'] != '', df.index.astype(str))
+        posto = pd.Series(range(len(df)), index=df.index).groupby(chiave).transform('min')
+        df = (df.assign(_chiave=chiave, _posto=posto).sort_values(['_posto', 'ordine_fatto'])
+              .drop_duplicates('_chiave'))
     righe = df.head(n) if n else df
     cls = 'docs docs-1' if una_colonna else 'docs'
     return f'<div class="{cls}">' + ''.join(doc_card(r, estratto) for r in righe.to_dict('records')) + '</div>'
