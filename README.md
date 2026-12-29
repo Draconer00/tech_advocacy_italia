@@ -29,7 +29,7 @@ tech_advocacy_italia/
 │   ├── scraper_curia.py       ← EU Court of Justice (CJEU) press releases (RSS, relevance-filtered)
 │   ├── scraper_feeds.py       ← Generic config-driven RSS (blogs, newsletters, extra institutions) — sources defined in data/utils/feeds.csv, one row per feed
 │   ├── scraper_ricerca.py     ← recent research papers on digital rights (OpenAlex API), and which ones name a monitored NGO
-│   └── scraper_dati_aperti.py ← searchable institutional archives: open EU consultations, EUR-Lex, Italian bills (Senate open data)
+│   └── scraper_dati_aperti.py ← searchable institutional archives: open EU consultations (with a daily check of deadlines and early closures), EUR-Lex, Italian bills (Senate open data)
 │   # planned: scraper_gdpr_fines.py — structured GDPR sanctions layer (GDPRhub / enforcementtracker)
 │
 ├── nlp/                       ← NLP processing layer
@@ -45,8 +45,9 @@ tech_advocacy_italia/
 │   └── prepara_gold.py        ← generates the stratified gold-set annotation worksheet
 │
 ├── app/
-│   ├── dashboard.py           ← Streamlit site: home page, top menu, 9 sections, operator tools
+│   ├── dashboard.py           ← Streamlit site: home page, top menu, 11 sections, operator tools
 │   ├── export_html.py         ← static HTML export of the dashboard (for beta testers)
+│   ├── consultazioni.py       ← open EU consultations by deadline: changed dates, early closures, dates read in the text
 │   ├── cerca.py               ← word search over the news (rules, equivalents, highlighted excerpts)
 │   ├── viste.py               ← section content as target-neutral blocks, shared by dashboard and export
 │   ├── mappa_ricerca.js/.css  ← interactive NGO–paper map, shared by dashboard (editable) and export (read-only)

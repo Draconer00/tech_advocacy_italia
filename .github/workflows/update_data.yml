@@ -61,7 +61,7 @@ jobs:
             timeout 15m python "$f" || echo "::warning::$f non completato (codice $?)"
             echo "::endgroup::"
           done
-          for n in agcom cjeu consultazioni_ue eu_parl eurlex feeds gazzetta_ufficiale gpdp ong ricerca rss_eu senato tech_news; do
+          for n in agcom cjeu consultazioni_ue consultazioni_verifiche eu_parl eurlex feeds gazzetta_ufficiale gpdp ong ricerca rss_eu senato tech_news; do
             [ -f "data/raw/${n}_sample.csv" ] || echo "::warning::$n: nessun dato raccolto oggi"
           done
 

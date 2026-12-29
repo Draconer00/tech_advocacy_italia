@@ -184,6 +184,63 @@ def vista_home(df: pd.DataFrame, dati_raw: dict) -> list:
     return blocchi
 
 
+# --- SI PUÒ ANCORA INTERVENIRE -----------------------------------------------------
+GIORNI_SENZA_VERIFICA = 2
+
+
+def testata_consultazioni() -> Html:
+    return Html(tema.rd(tema.sec_head(
+        'Si può ancora intervenire',
+        'Consultazioni della Commissione europea aperte a cittadini e associazioni, dalla scadenza più vicina. '
+        'Compaiono tutte quelle in tema, qualunque sia la loro urgenza. Per ora manca il livello italiano.')))
+
+
+def _schede_consultazioni(df: pd.DataFrame, oggi) -> str:
+    return '<div class="docs">' + ''.join(tema.scheda_consultazione(r, oggi) for r in df.to_dict('records')) + '</div>'
+
+
+def vista_consultazioni(aperte: pd.DataFrame, chiuse: pd.DataFrame, altre: pd.DataFrame, verifica, oggi,
+                        statico: bool = False) -> list:
+    if verifica is None:
+        blocchi = [Html(tema.rd(tema.callout(
+            "Il portale della Commissione non è ancora stato letto: l'elenco può essere incompleto.", 'warn')))]
+    elif (oggi - verifica).days > GIORNI_SENZA_VERIFICA:
+        blocchi = [Html(tema.rd(tema.callout(
+            f'Ultima verifica sul portale: {verifica:%d/%m/%Y}. Proroghe e chiusure successive non sono visibili: '
+            'controlla la pagina ufficiale.', 'warn')))]
+    else:
+        blocchi = [Html(tema.rd(tema.nota(f'Ultima verifica sul portale: {verifica:%d/%m/%Y}.')))]
+
+    giorni = aperte['scadenza'].map(lambda d: (d - oggi).days).astype(int)
+    gruppi = ([(f'Aperte al {oggi:%d/%m/%Y}', aperte)] if statico else
+              [('Entro 7 giorni', aperte[giorni <= 7]), ('Entro 30 giorni', aperte[(giorni > 7) & (giorni <= 30)]),
+               ('Più avanti', aperte[giorni > 30])])
+    for titolo, df in gruppi:
+        if not df.empty:
+            blocchi.append(Html(tema.rd(tema.sottotitolo(f'{titolo} ({len(df)})')
+                                        + _schede_consultazioni(df, None if statico else oggi))))
+    if aperte.empty:
+        blocchi.append(Html(tema.rd(tema.callout('Nessuna consultazione in tema aperta in questo momento.'))))
+    if not chiuse.empty:
+        blocchi.append(Dettagli(f'Chiuse negli ultimi 30 giorni ({len(chiuse)})', [Tabella(
+            chiuse[['chiusa', 'titolo', 'stato', 'nota', 'url']], formati={'chiusa': 'data', 'url': 'link'},
+            etichette={'chiusa': 'Chiusa il', 'titolo': 'Titolo', 'stato': 'Stato', 'nota': 'Nota', 'url': 'Link'})]))
+    if not altre.empty:
+        blocchi.append(Dettagli(f'Altre consultazioni aperte, fuori dai temi del radar ({len(altre)})', [
+            Html(tema.rd(tema.nota('Il radar le ha escluse in base alle parole del titolo e del riassunto. '
+                                   "L'elenco è qui perché il filtro può sbagliare."))),
+            Tabella(altre[['scadenza', 'titolo', 'url']], formati={'scadenza': 'data', 'url': 'link'},
+                    etichette={'scadenza': 'Scade il', 'titolo': 'Titolo', 'url': 'Link'})]))
+    return blocchi
+
+
+def vista_prossime(aperte: pd.DataFrame, oggi) -> list:
+    """Homepage: le tre scadenze più vicine."""
+    if aperte.empty:
+        return []
+    return [Html(tema.rd(tema.sottotitolo('Si può ancora intervenire') + _schede_consultazioni(aperte.head(3), oggi)))]
+
+
 # --- 2. CAMPAGNE ONG -----------------------------------------------------------
 def testata_ong() -> Html:
     return Html(tema.rd(tema.sec_head(

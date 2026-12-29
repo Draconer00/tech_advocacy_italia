@@ -1,6 +1,8 @@
 """
 Scraper per gli archivi istituzionali con ricerca (non sono feed RSS):
   consultazioni_ue  consultazioni della Commissione aperte al pubblico ("Have your say")
+  consultazioni_verifiche  a ogni giro, tutte quelle aperte anche fuori tema: serve a
+                    vedere proroghe e chiusure anticipate (app/consultazioni.py)
   eurlex            atti e sentenze UE (SPARQL dell'Ufficio delle pubblicazioni)
   senato            disegni di legge di Senato e Camera (SPARQL di dati.senato.it)
 
@@ -12,6 +14,7 @@ Titolo e testo sono composti solo con campi della fonte. Se un documento cambia
 (scadenza prorogata, nuovo stato di un disegno di legge) l'archivio conserva
 entrambe le versioni e l'analisi usa l'ultima.
 """
+import hashlib
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -95,6 +98,17 @@ def _scheda(iniziativa: dict) -> dict:
                         {"language": "IT"}, snapshot=False) or {}
 
 
+def _url_consultazione(iniziativa: dict) -> str:
+    return f"{_HYS}/have-your-say/initiatives/{int(iniziativa['id'])}_it"
+
+
+def consultazione_in_tema(titoli: str, testo_it: str, testo_en: str, argomenti: list[str]) -> bool:
+    """Parole specifiche ovunque, "digital" solo nel titolo (nei riassunti è ovunque),
+    oppure l'argomento assegnato dalla Commissione."""
+    return (contiene(testo_it, TERMINI) or e_rilevante(testo_en, "en")
+            or "digital" in titoli.lower() or "DIGITAL" in argomenti)
+
+
 def _consultazione(iniziativa: dict, scheda: dict) -> dict | None:
     periodo = scadenza_aperta(iniziativa.get("currentStatuses", []), date.today())
     if not periodo:
@@ -103,7 +117,8 @@ def _consultazione(iniziativa: dict, scheda: dict) -> dict | None:
     titolo_en = pulisci_html(iniziativa.get("shortTitle") or "")
     sommario_en = pulisci_html(scheda.get("dossierSummary") or "")
     titolo, sommario = _in_italiano(traduzioni, "SHORT_TITLE"), _in_italiano(traduzioni, "SUMMARY")
-    if not (contiene(f"{titolo} {sommario}", TERMINI) or e_rilevante(f"{titolo_en} {sommario_en}", "en")):
+    if not consultazione_in_tema(f"{titolo} {titolo_en}", f"{titolo} {sommario}", f"{titolo_en} {sommario_en}",
+                                 [a.get("code") for a in scheda.get("topics") or []]):
         return None
     # Traduzione ufficiale se c'è, altrimenti automatica.
     titolo = titolo or traduci_in_italiano(titolo_en, "en")
@@ -111,21 +126,48 @@ def _consultazione(iniziativa: dict, scheda: dict) -> dict | None:
     apertura, fine = periodo
     titolo = f"Consultazione UE fino al {fine:%d/%m/%Y}: {titolo}"
     return documento("consultazioni_ue", "consultazione", titolo, f"{titolo}. {sommario}".strip(),
-                     f"{_HYS}/have-your-say/initiatives/{int(iniziativa['id'])}_it", apertura,
+                     _url_consultazione(iniziativa), apertura,
                      scadenza=fine.isoformat(), titolo_fonte=titolo_en, sommario_fonte=sommario_en)
 
 
-def scarica_consultazioni() -> list[dict]:
-    risposta = scarica_json("Consultazioni UE", f"{_HYS}/brpapi/searchInitiatives",
-                            {"language": "IT", "page": 0, "size": 100, "feedbackStatus": "OPEN"})
-    if not risposta:
-        return []
-    pagina = risposta["initiativeResultDtoPage"]
-    if pagina["totalElements"] > len(pagina["content"]):
-        logger.warning("Consultazioni UE: lette %d su %d", len(pagina["content"]), pagina["totalElements"])
+def _verifica(iniziativa: dict, quando: datetime) -> dict | None:
+    periodo = scadenza_aperta(iniziativa.get("currentStatuses", []), quando.date())
+    if not periodo:
+        return None
+    url, momento = _url_consultazione(iniziativa), quando.isoformat(timespec="minutes")
+    titolo_en = pulisci_html(iniziativa.get("shortTitle") or "")
+    return {"url": url, "hash_contenuto": hashlib.sha256(f"{momento}|{url}|{periodo[1]}".encode()).hexdigest(),
+            "data_verifica": momento, "titolo": _in_italiano(iniziativa.get("initiativeTranslations"), "SHORT_TITLE") or titolo_en,
+            "titolo_fonte": titolo_en, "apertura": periodo[0], "scadenza": periodo[1].isoformat()}
+
+
+def _iniziative_aperte() -> tuple[list[dict], bool]:
+    """(iniziative di tutte le pagine, True se l'elenco è completo)."""
+    trovate, totale, pagina, pagine = {}, None, 0, 1
+    while pagina < pagine:
+        risposta = scarica_json("Consultazioni UE", f"{_HYS}/brpapi/searchInitiatives",
+                                {"language": "IT", "page": pagina, "size": 100, "feedbackStatus": "OPEN"})
+        if not risposta:
+            break
+        blocco = risposta["initiativeResultDtoPage"]
+        trovate.update({i["id"]: i for i in blocco["content"]})
+        totale, pagine, pagina = blocco["totalElements"], blocco["totalPages"], pagina + 1
+    completo = bool(trovate) and len(trovate) >= totale
+    if not completo:
+        logger.warning("Consultazioni UE: elenco incompleto, lette %d su %s. Il giro non vale come verifica",
+                       len(trovate), totale)
+    return list(trovate.values()), completo
+
+
+def scarica_consultazioni() -> tuple[list[dict], list[dict]]:
+    """(documenti in tema, verifiche di tutte le consultazioni aperte). Con un elenco incompleto
+    le verifiche restano vuote: una consultazione non letta sembrerebbe chiusa."""
+    iniziative, completo = _iniziative_aperte()
     with ThreadPoolExecutor(max_workers=4) as executor:
-        schede = list(executor.map(_scheda, pagina["content"]))
-    return [d for d in map(_consultazione, pagina["content"], schede) if d]
+        schede = list(executor.map(_scheda, iniziative))
+    quando = datetime.now()
+    documenti = [d for d in map(_consultazione, iniziative, schede) if d]
+    return documenti, [v for v in (_verifica(i, quando) for i in iniziative) if v] if completo else []
 
 
 def scarica_eurlex(giorni: int = GIORNI) -> list[dict]:
@@ -160,6 +202,8 @@ def scarica_senato(giorni: int = GIORNI) -> list[dict]:
 
 if __name__ == "__main__":
     giorni = int(sys.argv[1]) if len(sys.argv) > 1 else GIORNI
-    salva(scarica_consultazioni(), "consultazioni_ue")
+    consultazioni, verifiche = scarica_consultazioni()
+    salva(consultazioni, "consultazioni_ue")
+    salva(verifiche, "consultazioni_verifiche")
     salva(scarica_eurlex(giorni), "eurlex")
     salva(scarica_senato(giorni), "senato")

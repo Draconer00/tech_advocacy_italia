@@ -84,7 +84,8 @@ Generic RSS scraper driven entirely by `data/utils/feeds.csv` — one row per fe
 python scrapers/scraper_dati_aperti.py [days]
 ```
 Queries three searchable archives with a shared list of specific terms (`TERMINI`), 60 days back by default; pass a larger number of days to backfill EUR-Lex and the bills.
-- **EU consultations** ("Have your say"): consultations open today, with the closing date in the title and in `scadenza`. Output: `consultazioni_ue_sample.csv`. The API is the one used by the public website and is undocumented, so it may change.
+- **EU consultations** ("Have your say"): consultations open today, with the closing date in the title and in `scadenza`. Output: `consultazioni_ue_sample.csv`. The API is the one used by the public website and is undocumented, so it may change. A consultation is on topic if it contains one of the terms, has "digital" in the title, or the Commission files it under "Digital economy and society".
+- **Checks on the consultations**: every run also records all open consultations, on topic or not, in `consultazioni_verifiche_sample.csv` (about 35 rows per run). An incomplete list is not recorded, because the missing ones would look closed.
 - **EUR-Lex** (Publications Office SPARQL): acts, Commission proposals and communications, case law, matched on the Italian title. Its servers are not in sync and return partial lists, so the query is repeated and the answers merged. Output: `eurlex_sample.csv`.
 - **Italian bills** (dati.senato.it SPARQL, both chambers), with proposer and status. Output: `senato_sample.csv`.
 
@@ -129,6 +130,8 @@ python -m streamlit run app/dashboard.py
 Opens the site at `http://localhost:8501`. Each section has its own address, for example `http://localhost:8501/network`.
 
 After editing the map files (`app/mappa_*.js`) restart the dashboard: they are read only at startup.
+
+**Open consultations** ("Si può intervenire" page, `app/consultazioni.py`): only the European Commission for now. Deadlines come from the portal, or from the text of DG Connect news, and the card says which. Comparing the recorded checks shows changed deadlines and consultations closed before the deadline. The page warns when the last check is more than 2 days old, and lists the open consultations left out by the topic filter.
 
 **Search equivalents**: the "Cerca" page also looks for the terms in `data/utils/equivalenti.csv`. One group per row, terms separated by `|` (for example `chat control|CSAM|CSAR`); a term can be in one group only. Changes apply at the next search, without restarting. Add only terms that mean the same thing: `tests/test_cerca.py` checks the format.
 

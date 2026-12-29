@@ -85,4 +85,43 @@ def test_eurlex_preferisce_la_sentenza_alla_sintesi(monkeypatch):
 
 def test_archivio_non_raggiungibile_non_ferma_la_raccolta(monkeypatch):
     monkeypatch.setattr(aperti, "scarica_json", lambda *a, **k: None)
-    assert aperti.scarica_consultazioni() == aperti.scarica_eurlex() == aperti.scarica_senato() == []
+    assert aperti.scarica_consultazioni() == ([], [])
+    assert aperti.scarica_eurlex() == aperti.scarica_senato() == []
+
+
+def _portale(monkeypatch, pagine: list[list[int]], totale: int):
+    def risposta(nome, url, parametri, **k):
+        if "groupInitiatives" in url:
+            return {"topics": []}
+        n = parametri["page"]
+        if pagine[n] is None:
+            return None
+        return {"initiativeResultDtoPage": {"totalElements": totale, "totalPages": len(pagine), "content": [
+            {"id": float(i), "shortTitle": f"Fishing rules {i}", "currentStatuses": [
+                {"receivingFeedbackStatus": "OPEN", "feedbackStartDate": "2026/12/01 10:00:00",
+                 "feedbackEndDate": "2099/01/15 23:59:59"}]} for i in pagine[n]]}}
+    monkeypatch.setattr(aperti, "scarica_json", risposta)
+
+
+def test_le_consultazioni_si_leggono_da_tutte_le_pagine(monkeypatch):
+    _portale(monkeypatch, [[1, 2], [3]], 3)
+    documenti, verifiche = aperti.scarica_consultazioni()
+    assert documenti == []  # fuori tema, ma registrate
+    assert [v["scadenza"] for v in verifiche] == ["2099-01-15"] * 3 and verifiche[2]["url"].endswith("/3_it")
+
+
+def test_un_elenco_incompleto_non_vale_come_verifica(monkeypatch):
+    for pagine, totale in (([[1, 2], None], 3), ([[1, 2]], 3), ([[]], 0)):
+        _portale(monkeypatch, pagine, totale)
+        assert aperti.scarica_consultazioni()[1] == []
+
+
+@pytest.mark.parametrize("titoli, testo_it, testo_en, argomenti, atteso", [
+    ("Digitalisation of asylum case management systems", "", "", ["ASYL"], True),
+    ("Servizi postali", "Regole sui dati personali", "", [], True),
+    ("Connectivity rules", "", "", ["DIGITAL"], True),
+    ("Tutela dei consumatori", "", "enforcement in the digital age", ["CONSUM"], False),
+    ("Biocarburanti", "", "", ["ENERGY"], False),
+])
+def test_consultazione_in_tema(titoli, testo_it, testo_en, argomenti, atteso):
+    assert aperti.consultazione_in_tema(titoli, testo_it, testo_en, argomenti) is atteso

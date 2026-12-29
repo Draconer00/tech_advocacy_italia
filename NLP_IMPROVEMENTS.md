@@ -117,6 +117,22 @@ Criteria given by the rater: decisions, fines, reports, research, calls to actio
 
 ---
 
+### Local language model tried, not adopted (2026-12-29)
+
+Qwen3.5-4B (Apache 2.0 weights, 3-bit file, run locally with llama.cpp) on the 140 labelled items the radar shows. The instructions came from the rater's written criteria and were not adjusted to single votes.
+
+| Method | Flagged | Right | Found (of 51) | AUC (95%) |
+|---|---|---|---|---|
+| Rules (tuned on these labels, so optimistic) | 68 | 43 | 43 | 0.86 (0.79-0.91) |
+| Model answers 11 yes/no questions with a quote, fixed points | 73 | 37 | 37 | 0.70 (0.61-0.78) |
+| Model gives the score (expected value, top 68) | 68 | 33 | 33 | 0.68 (0.60-0.77) |
+| Rules + model score (top 68) | 68 | 39 | 39 | 0.83 (0.76-0.89) |
+
+- Asked for a score, the model says 3 for 108 items out of 140.
+- 110 quotes out of 125 were really in the text; a yes without a real quote is ignored.
+- Speed: about 3 s per item on a 4 GB graphics card, about 25 s on the processor alone.
+- The model does not add anything to the rules here. Its answers on the fourth sheet were saved before labelling, as a fair test on new items. A larger or fully open model (Apertus) is still untested.
+
 ## Planned Improvements
 
 ### Domain-Adapted NER

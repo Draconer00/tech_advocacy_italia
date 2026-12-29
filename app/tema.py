@@ -13,6 +13,7 @@ from __future__ import annotations
 import html
 import json
 import math
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -53,6 +54,7 @@ SEZIONI = [
     ('inizio', 'Home', '', ''),
     ('cerca', 'Cerca', 'cerca', 'Una parola o una frase in tutto lo storico delle notizie'),
     ('home', 'Panoramica', 'panoramica', 'Le notizie rilevanti da tutte le fonti, con il punteggio di urgenza'),
+    ('consultazioni', 'Si può intervenire', 'consultazioni', 'Le consultazioni europee ancora aperte, in ordine di scadenza'),
     ('ong', 'Campagne ONG', 'campagne-ong', 'Cosa pubblicano le organizzazioni monitorate'),
     ('ricerca', 'Ricerca e ONG', 'ricerca', 'Gli studi recenti e le ONG a cui potrebbero servire'),
     ('geografia', 'Geografia', 'geografia', 'Dove avvengono i fatti: Italia, Europa, resto del mondo'),
@@ -344,6 +346,25 @@ def doc_cards(df: pd.DataFrame, n: int | None = 12, una_colonna: bool = False, e
     righe = df.head(n) if n else df
     cls = 'docs docs-1' if una_colonna else 'docs'
     return f'<div class="{cls}">' + ''.join(doc_card(r, estratto) for r in righe.to_dict('records')) + '</div>'
+
+
+def scheda_consultazione(r: dict, oggi: date | None) -> str:
+    """Scheda di una consultazione aperta (app/consultazioni.py). Senza `oggi` (export) non dice i giorni rimasti."""
+    giorni = (r['scadenza'] - oggi).days if oggi else None
+    vicina = giorni is not None and giorni <= 7
+    chips = ''.join(f'<span class="chip">{esc(t)}</span>' for t in str(r['temi'] or '').split('|') if t)
+    pills = ''
+    if giorni is not None:
+        resta = 'Ultimo giorno' if giorni == 0 else 'Manca 1 giorno' if giorni == 1 else f'Mancano {giorni} giorni'
+        pills += f'<span class="pill{" p-alto" if vicina else " p-medio" if giorni <= 30 else ""}">{resta}</span>'
+    pills += ('<span class="pill">Data indicata dalla fonte</span>' if r['origine'] == 'fonte'
+              else '<span class="pill">Data letta nel testo, da verificare</span>')
+    nota_html = f'<p class="doc-txt">{esc(r["nota"])}</p>' if r['nota'] else ''
+    return (f'<article class="doc{" doc-alto" if vicina else ""}"><div class="doc-top">'
+            f'<span class="doc-src">{esc(r["ente"])}</span><time>Scade il {_data_it(r["scadenza"])}</time></div>'
+            f'<h4>{esc(r["titolo"])}</h4>{nota_html}<div class="doc-tags">{chips}{pills}</div>'
+            f'<a class="partecipa" href="{esc(r["url"])}" target="_blank" rel="noopener" '
+            f'aria-label="Partecipa: {esc(r["titolo"])}">Partecipa</a></article>')
 
 
 def mappa_ricerca_js() -> str:

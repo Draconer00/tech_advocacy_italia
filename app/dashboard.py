@@ -1,7 +1,7 @@
 """
 Dashboard Streamlit del Radar Diritti Digitali.
 
-Aggrega i dati NLP-processati e li presenta come un sito: una homepage e dieci
+Aggrega i dati NLP-processati e li presenta come un sito: una homepage e undici
 sezioni (tema.SEZIONI), ognuna con il suo indirizzo e raggiungibile dal menu in alto.
 Viene calcolata solo la sezione aperta.
 
@@ -24,6 +24,7 @@ for _p in (CARTELLA_APP, os.path.abspath(os.path.join(CARTELLA_APP, '..'))):
         sys.path.insert(0, _p)
 
 import cerca  # noqa: E402
+import consultazioni  # noqa: E402
 import dati  # noqa: E402
 from nlp.allarme import SOGLIA_RILEVANTE  # noqa: E402
 import grafici  # noqa: E402
@@ -45,6 +46,7 @@ carica_dati_unificati = st.cache_data(dati.carica_dati_unificati)
 carica_dati_ong = st.cache_data(dati.carica_dati_ong)
 carica_scarti = st.cache_data(dati.carica_scarti)
 carica_ricerca = st.cache_data(dati.carica_ricerca)
+carica_verifiche = st.cache_data(consultazioni.carica_verifiche)
 carica_dati_per_analisi_temporale = st.cache_data(dati.carica_dati_per_analisi_temporale)
 carica_dati_raw_per_fonte = st.cache_data(dati.carica_dati_raw_per_fonte)
 carica_topic_emergenti = st.cache_data(dati.carica_topic_emergenti)
@@ -218,6 +220,11 @@ def pagina_inizio():
     with st.container(key="pulsanti", horizontal=True):
         st.page_link(PAGINE['home'], label="Leggi le notizie")
         st.page_link(PAGINE['network'], label="Esplora la rete")
+    oggi = datetime.now().date()
+    aperte, _, _ = consultazioni.elenco(carica_verifiche(), df_master, oggi)
+    if not aperte.empty:
+        rendi(V.vista_prossime(aperte, oggi))
+        st.page_link(PAGINE['consultazioni'], label=f"Tutte le consultazioni aperte ({len(aperte)})")
     with st.container(key="elenco_sezioni"):
         for n, (sid, nome, _, descrizione) in enumerate(tema.SEZIONI[1:], 1):
             with st.container(key=f"voce_{sid}"):
@@ -384,6 +391,15 @@ def pagina_home():
                     ricarica(f"Correzioni salvate: {len(modifiche)}. Valgono in tutte le sezioni.")
                 else:
                     st.info("Nessuna modifica selezionata per il salvataggio.")
+
+
+# ==========================================
+# SI PUÒ ANCORA INTERVENIRE
+# ==========================================
+def pagina_consultazioni():
+    oggi, verifiche = datetime.now().date(), carica_verifiche()
+    rendi([V.testata_consultazioni()] + V.vista_consultazioni(
+        *consultazioni.elenco(verifiche, df_master, oggi), consultazioni.ultima_verifica(verifiche), oggi))
 
 
 # ==========================================

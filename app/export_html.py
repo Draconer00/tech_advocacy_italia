@@ -30,6 +30,7 @@ for _p in (CARTELLA_APP, os.path.abspath(os.path.join(CARTELLA_APP, '..'))):
 import pandas as pd  # noqa: E402
 import plotly.offline  # noqa: E402
 
+import consultazioni  # noqa: E402
 import dati  # noqa: E402
 import grafici  # noqa: E402
 import tema  # noqa: E402
@@ -181,6 +182,11 @@ def costruisci_schede(stamp: str) -> tuple[dict[str, list], pd.DataFrame]:
     schede['home'] = [V.testata_home(), V.filtri_attivi([
         ('Intervallo', nome_int), ('Categorie, fonti e aree', 'tutte'), ('Urgenza minima', str(SOGLIA_RILEVANTE)),
     ])] + V.vista_home(df_home, dati.carica_dati_raw_per_fonte())
+
+    # Consultazioni: nella fotografia niente giorni rimasti, che invecchierebbero
+    verifiche, oggi = consultazioni.carica_verifiche(), datetime.now().date()
+    schede['consultazioni'] = [V.testata_consultazioni()] + V.vista_consultazioni(
+        *consultazioni.elenco(verifiche, df_master, oggi), consultazioni.ultima_verifica(verifiche), oggi, statico=True)
 
     # 2. Campagne ONG
     ong_con_doc = set(df_ong['nome_organizzazione'].unique()) if not df_ong.empty else set()
