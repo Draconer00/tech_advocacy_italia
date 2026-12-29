@@ -1,9 +1,13 @@
 """
-Grafici del radar: funzioni pure dati -> figura Plotly (o HTML del grafo).
+Grafici del radar: funzioni pure dati -> figura Plotly (o dati per le mappe).
 Usate identiche da dashboard Streamlit ed export HTML; lo stile viene da app/tema.py.
 """
 from __future__ import annotations
 
+import hashlib
+import json
+
+import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
@@ -12,9 +16,11 @@ from nlp.allarme import SOGLIA_IMPORTANTE
 
 try:
     from . import tema
+    from .dati import GRUPPI_GRAFO, PROFILI_ONG
     from .tema import COLORI
 except ImportError:  # eseguito come script / da Streamlit (cartella app nel path)
     import tema
+    from dati import GRUPPI_GRAFO, PROFILI_ONG
     from tema import COLORI
 
 ALTEZZA = 340
@@ -54,42 +60,6 @@ def geografia_per_tipo(df: pd.DataFrame, ordine_tipi: list[str]) -> go.Figure:
                  labels={'conteggio': 'Documenti', 'ambito_geografico': '', 'tipo': ''})
     fig.update_traces(hovertemplate='%{x}<br>%{y} documenti<extra>%{fullData.name}</extra>')
     return tema.stile(fig, 380)
-
-
-def posizionamento(df_notizie: pd.DataFrame, centroidi: pd.DataFrame) -> go.Figure:
-    """Piano Italia<->Mondo (x) / Tecnico<->Legale (y): notizie in grigio, ONG etichettate."""
-    fig = go.Figure()
-    fig.add_scatter(
-        x=df_notizie['score_geografia'], y=df_notizie['score_tech_legale'], mode='markers',
-        name='Notizie', text=df_notizie['titolo'],
-        marker=dict(color=COLORI['muted'], size=6, opacity=0.35, line=dict(width=0)),
-        hovertemplate='%{text}<extra>Notizia</extra>')
-    n_tutti = pd.to_numeric(centroidi['numero_articoli'], errors='coerce').fillna(0)
-    senza = centroidi[n_tutti <= 0]
-    attive = centroidi[n_tutti > 0]
-    n = n_tutti[n_tutti > 0]
-    fig.add_scatter(
-        x=attive['score_geografia'], y=attive['score_tech_legale'], mode='markers+text',
-        name='ONG (centroide)', text=attive['nome'], textposition='top center',
-        customdata=n, textfont=dict(size=11, color=COLORI['ink']),
-        marker=dict(color=COLORI['ong'], size=(10 + n.clip(upper=120) ** 0.5 * 2.2), opacity=0.8,
-                    line=dict(width=2, color=COLORI['surface'])),
-        hovertemplate='<b>%{text}</b><br>%{customdata:.0f} articoli<extra></extra>')
-    if not senza.empty:
-        # ONG del profilo senza articoli: al centro per convenzione, senza etichetta
-        # (si sovrapporrebbero), nome nel tooltip.
-        fig.add_scatter(
-            x=senza['score_geografia'], y=senza['score_tech_legale'], mode='markers',
-            name=f'ONG senza articoli ({len(senza)}, al centro)', text=senza['nome'],
-            marker=dict(color='rgba(0,0,0,0)', size=10, line=dict(width=1.5, color=COLORI['ong'])),
-            hovertemplate='<b>%{text}</b><br>nessun articolo raccolto<extra></extra>')
-    for asse in ('h', 'v'):
-        kw = dict(line_dash='dash', line_color=COLORI['muted'], line_width=1)
-        (fig.add_hline(y=0, **kw) if asse == 'h' else fig.add_vline(x=0, **kw))
-    fig.update_xaxes(range=[-1.1, 1.1], title_text='Geografia: Italia (−1) ↔ Mondo (+1)', showgrid=True,
-                     gridcolor=COLORI['line'], zeroline=False)
-    fig.update_yaxes(range=[-1.1, 1.1], title_text='Tecnico (−1) ↔ Legale (+1)', zeroline=False)
-    return tema.stile(fig, 640)
 
 
 def mensile_per_fonte(df_conteggi: pd.DataFrame, ordine_fonti: list[str]) -> go.Figure:
@@ -136,57 +106,167 @@ def trend_topic(df_t: pd.DataFrame, ordine: list[str]) -> go.Figure:
     return tema.stile(_asse_mesi(fig), 380)
 
 
-# --- GRAFO (pyvis / vis-network) ---------------------------------------------
-_OPZIONI_GRAFO = """
-{
-  "nodes": {"shape": "dot", "borderWidth": 1.5, "borderWidthSelected": 3,
-    "font": {"size": 12, "face": "IBM Plex Sans, system-ui, sans-serif", "color": "#17212b",
-             "strokeWidth": 3, "strokeColor": "#ffffff"}},
-  "edges": {"color": {"inherit": false, "color": "#c9cfcb", "highlight": "#1d5a7a", "hover": "#1d5a7a"},
-    "width": 1, "smooth": false},
-  "layout": {"randomSeed": 42},
-  "physics": {"enabled": true, "solver": "forceAtlas2Based",
-    "forceAtlas2Based": {"gravitationalConstant": -150, "centralGravity": 0.01,
-      "springLength": 200, "springConstant": 0.05, "avoidOverlap": 1},
-    "stabilization": {"enabled": true, "iterations": 1000, "updateInterval": 100}},
-  "interaction": {"hover": true, "multiselect": true, "navigationButtons": false,
-    "tooltipDelay": 50, "zoomView": true, "zoomSpeed": 0.25, "dragView": true}
-}
-"""
+# --- MAPPE (app/mappa_radar.js) -------------------------------------------------
+# Riquadro di riferimento della rete, in pixel: quello di un portatile piccolo.
+# Riquadri della rete per schermi larghi, tablet e telefono: larghezza, altezza e, per i nomi
+# di ONG e temi, mezza larghezza di un carattere e mezza altezza (in pixel).
+_RIQUADRI = [(1100, 506, (3.8, 23), (3.35, 13.5)), (600, 640, (3.2, 18.5), (2.95, 12)), (330, None, (3.2, 18.5), (2.95, 12))]
 
 
-def html_grafo(G, altezza_px: int = 700) -> str:
-    """Pagina HTML autonoma (JS di vis-network inline) del grafo: la stessa va
-    in components.html (Streamlit) e in un iframe srcdoc (export)."""
-    from pyvis.network import Network
+def _attrai(raggi: np.ndarray, archi: list[tuple[int, int]]) -> np.ndarray:
+    """Forma della rete: chi è collegato si avvicina, gli altri si respingono.
+    Stesso grafo, stesse posizioni: la partenza casuale ha un seme fisso."""
+    p = np.random.default_rng(42).normal(size=(len(raggi), 2)) * 300
+    minime = raggi[:, None] + raggi[None, :] + 18
+    a, b = np.array(archi, int).reshape(-1, 2).T
+    for t in range(600):
+        d = p[:, None] - p[None, :]
+        dist = np.sqrt((d ** 2).sum(-1)) + 1e-6
+        spinta = 5200 / dist + np.maximum(0, minime - dist) * 6
+        np.fill_diagonal(spinta, 0)
+        forza = (d / dist[..., None] * spinta[..., None]).sum(1) / 6 - p * .045
+        lungo = p[a] - p[b]
+        tiro = lungo * (.10 * (1 - (raggi[a] + raggi[b] + 34) / (np.sqrt((lungo ** 2).sum(1)) + 1e-6)))[:, None]
+        np.add.at(forza, a, -tiro)
+        np.add.at(forza, b, tiro)
+        passo = 40 * (1 - t / 600) + .5
+        p += forza * np.minimum(1, passo / (np.sqrt((forza ** 2).sum(1)) + 1e-6))[:, None]
+    return p
 
-    net = Network(height=f'{altezza_px}px', width='100%', bgcolor=COLORI['surface'],
-                  font_color=COLORI['ink'], select_menu=False, filter_menu=False,
-                  directed=False, cdn_resources='in_line')
-    net.from_nx(G)
-    # vis-network applica lo stile del gruppo sopra il colore del singolo nodo:
-    # i colori della palette vanno quindi dichiarati per gruppo.
-    import json
-    try:
-        from .dati import GRUPPI_GRAFO
-    except ImportError:
-        from dati import GRUPPI_GRAFO
-    opzioni = json.loads(_OPZIONI_GRAFO)
-    forme = {'ONG': 'dot', 'Tema': 'dot', 'Notizia': 'diamond', 'NotiziaGenerale': 'diamond'}
-    opzioni['groups'] = {
-        g: {'shape': forme[g], 'color': {'background': c, 'border': COLORI['surface'],
-                                          'highlight': {'background': c, 'border': COLORI['ink']},
-                                          'hover': {'background': c, 'border': COLORI['ink']}}}
-        for g, (c, _) in GRUPPI_GRAFO.items()}
-    net.set_options(json.dumps(opzioni))
-    pagina = net.generate_html(notebook=False)
-    # Il grafo può nascere in una scheda nascosta (larghezza 0): quando il
-    # contenitore prende dimensione, ricentra la vista su tutto il grafo.
-    ricentra = ('<script>(function(){var c=document.getElementById("mynetwork");'
-                'if(!c||!window.ResizeObserver)return;var t;new ResizeObserver(function(){'
-                'clearTimeout(t);t=setTimeout(function(){if(window.network&&c.offsetWidth>0)'
-                '{network.fit();}},150);}).observe(c);})();</script>')
-    pagina = pagina.replace('</body>', ricentra + '</body>', 1)
-    # niente bordo/margini della pagina pyvis: il pannello fa da cornice
-    return pagina.replace('<head>', '<head><style>body{margin:0}#mynetwork{border:0!important}'
-                          '.card{border:0!important}</style>', 1)
+
+def _separa(p: np.ndarray, ingombri: np.ndarray, archi: list[tuple[int, int]], larga: float, alta: float) -> np.ndarray:
+    """Ogni nodo si fa spazio per il suo nome (`ingombri`: mezza larghezza e mezza altezza)."""
+    n, caso = len(p), np.random.default_rng(0)
+    a, b = np.array(archi, int).reshape(-1, 2).T
+    fine = [larga, alta] - ingombri
+    p = ingombri + (p - p.min(0)) / np.ptp(p, axis=0) * (fine - ingombri)
+    somma = ingombri[:, None] + ingombri[None, :]
+    alto = np.triu(np.ones((n, n), bool))[..., None]
+    for t in range(2500):
+        # Gli ingombri crescono a poco a poco: così i nodi scivolano al loro posto senza incastrarsi.
+        crescita = min(1, .35 + t / 700)
+        d = p[:, None] - p[None, :]
+        entra = somma * crescita + (2 if crescita == 1 else 0) - np.abs(d)
+        np.einsum('iij->ij', entra)[:] = -1
+        coperti = (entra > 0).all(-1)
+        if crescita == 1 and not coperti.any():
+            break
+        verso = np.where((d > 0) | ((d == 0) & alto), 1, -1)
+        # Si spostano lungo il lato dove basta meno strada.
+        lato = np.argmin(entra / [max(1, larga / alta), 1], axis=-1)
+        passo = (np.where(np.arange(2) == lato[..., None], entra, 0) * coperti[..., None] * verso).sum(1) * .3
+        if crescita < 1:
+            tiro = (p[b] - p[a]) * .01
+            np.add.at(passo, a, tiro)
+            np.add.at(passo, b, -tiro)
+        elif t % 60 < 30:  # piccole scosse (a seme fisso) a chi è rimasto incastrato
+            passo += caso.normal(size=p.shape) * 8 * coperti.any(1)[:, None]
+        p = np.clip(p + passo, ingombri, fine)
+    return p
+
+
+def _in_righe(p: np.ndarray, ingombri: np.ndarray, larga: float) -> tuple[np.ndarray, float]:
+    """Schermi stretti: i nomi in righe, dall'alto in basso come nella rete. Restituisce anche l'altezza."""
+    restano, righe = np.argsort(p[:, 1], kind='stable').tolist(), []
+    while restano:
+        riga = [restano.pop(0)]
+        # Tra i vicini in altezza che ci stanno, prima quelli alti uguali e più larghi: righe piene, mappa più corta.
+        while adatti := [i for i in restano[:14] if 2 * ingombri[riga + [i], 0].sum() + 6 * len(riga) <= larga]:
+            riga.append(max(adatti, key=lambda i: (ingombri[i, 1] == ingombri[riga[0], 1], ingombri[i, 0])))
+            restano.remove(riga[-1])
+        righe.append(riga)
+    xy, y = np.zeros_like(p), 0.
+    for riga in righe:
+        riga.sort(key=lambda i: p[i, 0])
+        mezza, vuoto = ingombri[riga, 1].max(), (larga - 2 * ingombri[riga, 0].sum()) / (len(riga) + 1)
+        x = vuoto
+        for i in riga:
+            xy[i] = x + ingombri[i, 0], y + mezza
+            x += 2 * ingombri[i, 0] + vuoto
+        y += 2 * mezza + 5
+    return xy, y
+
+
+def _firma(d: dict) -> dict:
+    """Impronta dei dati: se non cambia, la mappa già aperta non riparte da capo."""
+    testo = json.dumps(d, ensure_ascii=False, sort_keys=True, default=str)
+    return {**d, 'firma': hashlib.md5(testo.encode('utf-8')).hexdigest()}
+
+
+def _data(v) -> str:
+    d = pd.to_datetime(v, errors='coerce')
+    return '' if pd.isna(d) else f'{d:%d/%m/%Y}'
+
+
+def mappa_rete(G) -> dict:
+    """Grafo di dati.costruisci_grafo -> dati per la mappa: ONG e temi con una posizione,
+    ogni notizia attorno al nodo a cui è agganciata."""
+    cardini = [n for n, d in G.nodes(data=True) if d['group'] in ('ONG', 'Tema')]
+    posto = {n: i for i, n in enumerate(cardini)}
+    figli: dict = {n: [] for n in cardini}
+    for n, d in G.nodes(data=True):
+        if n not in posto:
+            figli[next(iter(G.neighbors(n)))].append(n)
+    # Le notizie girano a spirale attorno al loro nodo: il gruppo cresce con la radice del numero.
+    interno = np.array([13. if G.nodes[n]['group'] == 'ONG' else 9. for n in cardini])
+    raggi = interno + np.array([7.5 * np.sqrt(len(figli[n])) + (10 if figli[n] else 8) for n in cardini])
+    archi = [(posto[a], posto[b]) for a, b in G.edges() if a in posto and b in posto]
+    # ONG: cerchio con il nome sotto; temi: il nome sta sul nodo.
+    forma, posti, riquadri = _attrai(raggi, archi), [], []
+    for larga, alta, m_ong, m_tema in _RIQUADRI:
+        misure = [(m_ong, 4) if G.nodes[n]['group'] == 'ONG' else (m_tema, 11) for n in cardini]
+        ingombri = np.array([[len(n) * m[0] + bordo, m[1]] for n, (m, bordo) in zip(cardini, misure)])
+        if alta:
+            xy = _separa(forma, ingombri, archi, larga, alta)
+        else:
+            xy, alta = _in_righe(forma, ingombri, larga)
+        xy[:, 1] -= [m_ong[1] / 2 if G.nodes[n]['group'] == 'ONG' else 0 for n in cardini]  # posto per il nome sotto
+        posti.append(xy.round(1).tolist())
+        riquadri.append([larga, round(float(alta), 1)])
+    nodi = []
+    for i, (n, r) in enumerate(zip(cardini, interno)):
+        d = G.nodes[n]
+        nodi.append({'nome': n, 'posti': [xy[i] for xy in posti], 'gruppo': d['group'],
+                     'r': float(r) + (min(8, len(figli[n]) ** .5) if d['group'] == 'ONG' else 0),
+                     'testo': d.get('testo', ''), 'url': '', 'padre': None})
+    for n in cardini:
+        for j, m in enumerate(figli[n]):
+            d = G.nodes[m]
+            nodi.append({'nome': d['titolo'], 'giro': round(j * 2.39996, 2), 'dist': round(7.5 * j ** .5, 1), 'r': 3.2, 'gruppo': d['group'],
+                         'sotto': ' · '.join(x for x in (d.get('fonte', ''), _data(d.get('data'))) if x),
+                         'url': d.get('url', ''), 'padre': posto[n]})
+            archi.append((posto[n], len(nodi) - 1))
+    forme = {'ONG': 'cerchio', 'Tema': 'pillola'}
+    return _firma({
+        'descrizione': f'Rete di {len(cardini)} ONG e temi con le notizie collegate. Usa il menu "Vai a" per scegliere '
+                       'un elemento e leggerne i collegamenti.',
+        'assi': None, 'riquadri': riquadri, 'spostabili': True, 'nodi': nodi, 'archi': archi,
+        'gruppi': {g: {'colore': c, 'nome': nome, 'forma': forme.get(g, 'punto')}
+                   for g, (c, nome) in GRUPPI_GRAFO.items()}})
+
+
+def mappa_posizionamento(df_notizie: pd.DataFrame, centroidi: pd.DataFrame) -> dict:
+    """Piano Italia-Mondo (x) / Tecnico-Legale (y): notizie come punti, ONG con il nome.
+    Le ONG senza articoli non hanno una posizione e restano fuori."""
+    c = centroidi[pd.to_numeric(centroidi['numero_articoli'], errors='coerce').fillna(0) > 0]
+    nodi = [{'nome': r.nome, 'x': round(float(r.score_geografia), 3), 'y': round(-float(r.score_tech_legale), 3),
+             'r': round(7 + min(120., float(r.numero_articoli)) ** .5 * 1.1, 1), 'gruppo': 'ONG', 'padre': None,
+             'sotto': f'{int(r.numero_articoli)} articoli', 'testo': PROFILI_ONG.get(r.nome, {}).get('descrizione', '')}
+            for r in c.itertuples()]
+    posto = {n['nome']: i for i, n in enumerate(nodi)}
+    archi = []
+    d = df_notizie.sort_values('data_pubblicazione', ascending=False, na_position='last')
+    for r in d.itertuples():
+        if r.nome_organizzazione not in posto:
+            continue
+        archi.append((posto[r.nome_organizzazione], len(nodi)))
+        nodi.append({'nome': str(r.titolo), 'x': round(float(r.score_geografia), 3),
+                     'y': round(-float(r.score_tech_legale), 3), 'r': 0.0, 'gruppo': 'Notizia', 'padre': None,
+                     'sotto': f'{r.nome_organizzazione} · {_data(r.data_pubblicazione)}', 'url': str(r.url)})
+    return _firma({
+        'descrizione': f'Piano con {len(c)} ONG tra Italia e mondo, tecnica e diritto. Usa il menu "Vai a" per scegliere '
+                       'una ONG e leggerne gli articoli.',
+        'assi': {'sx': 'Italia', 'dx': 'Mondo', 'su': 'Legale', 'giu': 'Tecnico'}, 'spostabili': False,
+        'nodi': nodi, 'archi': archi,
+        'gruppi': {'ONG': {'colore': COLORI['ong'], 'nome': 'ONG', 'forma': 'cerchio'},
+                   'Notizia': {'colore': '#7c93b8', 'nome': 'Articoli', 'forma': 'punto'}}})

@@ -28,5 +28,4 @@ it_core_news_md @ https://github.com/explosion/spacy-models/releases/download/it
 # --- Dashboard & visualisation ---
 streamlit==1.54.0
 plotly==6.5.2
-pyvis==0.3.2
 networkx==3.6.1

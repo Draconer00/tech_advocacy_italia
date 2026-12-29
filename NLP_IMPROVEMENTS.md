@@ -12,7 +12,7 @@ Priorities of the whole project first, then the technical roadmap of the NLP pip
 | 2 | Reliable themes | More precise since 2026-12-28, still weak on "Privacy e Dati" and "Piattaforme e Contenuti". *Lavoro* and *Decisioni Istituzionali* need targeted labels |
 | 3 | Linked NGO | First version on research papers (2026-12-29): named or similar, with the reason, reviewed by hand on the map. The reviews (`data/utils/legami_ricerca.csv`) are the labels to measure it, then extend it to the news, see below |
 | 4 | Early signals ("Jolly") | Planned: a few key accounts, kept apart from verified sources, see [FONTI_AGGIUNTIVE](FONTI_AGGIUNTIVE.md#early-signals-jolly) |
-| 5 | Modern, easier dashboard | Planned, together with a test with 3–5 people on real tasks |
+| 5 | Modern, easier dashboard | Redesigned on 2026-12-29 (home page, top menu, new maps, phone layout). **Still to do:** a test with 3–5 people on real tasks |
 
 To be decided after that test: whether to keep the positioning map (largely based on hand-assigned scores) and `app/db_manager.py`.
 

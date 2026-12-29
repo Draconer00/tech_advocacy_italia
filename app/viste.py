@@ -2,7 +2,7 @@
 Contenuto delle schede descritto come blocchi neutri rispetto al target.
 
 Ogni scheda è una lista di blocchi (HTML, grafico, pannello, colonne, dettagli,
-tabella, grafo, selettore). La dashboard li rende con i widget Streamlit,
+tabella, mappa, selettore). La dashboard li rende con i widget Streamlit,
 app/export_html.py con HTML statico: lo stesso contenuto, nello stesso ordine,
 con lo stesso aspetto. I widget interattivi (filtri, strumenti di correzione)
 restano nella dashboard; l'export mostra lo stato dei filtri predefiniti.
@@ -66,9 +66,10 @@ class Tabella:
 
 
 @dataclass
-class Grafo:
-    html: str
-    altezza: int = 720
+class MappaRadar:
+    """Mappa navigabile (app/mappa_radar.js): la stessa in dashboard e nell'export."""
+    dati: dict
+    chiave: str
 
 
 @dataclass
@@ -92,8 +93,8 @@ def filtri_attivi(voci: list[tuple[str, str]]) -> Pannello:
                     nota='Valori fissati per questa fotografia; nel dashboard i filtri sono modificabili.')
 
 
-# --- MASTHEAD ----------------------------------------------------------------
-def masthead(df_master: pd.DataFrame, stamp: str) -> Html:
+# --- HOMEPAGE ----------------------------------------------------------------
+def testata_inizio(df_master: pd.DataFrame, stamp: str) -> Html:
     ultimi7 = int((df_master['data'] >= (datetime.now().date() - pd.Timedelta(days=7))).sum())
     alto = int((df_master['livello_allarme'] >= SOGLIA_IMPORTANTE).sum())
     date = pd.to_datetime(df_master['data'], errors='coerce').dropna()
@@ -103,13 +104,13 @@ def masthead(df_master: pd.DataFrame, stamp: str) -> Html:
             (fmt_int(alto), 'con urgenza 4 o 5', 'alto'),
             (fmt_int(ultimi7), 'pubblicati negli ultimi 7 giorni'),
             (periodo, 'periodo coperto', 'small')]
-    return Html(tema.rd(tema.masthead(stamp, kpis)))
+    return Html(tema.rd(tema.hero('Radar Diritti', 'Digitali', tema.LEDE, stamp) + tema.kpi_row(kpis)))
 
 
 # --- 1. PANORAMICA -------------------------------------------------------------
 def testata_home() -> Html:
     return Html(tema.rd(tema.sec_head(
-        'Home Radar', 'Panoramica generale',
+        'Panoramica',
         'Volume dei documenti raccolti nel tempo e ultime uscite, da tutte le fonti processate. '
         'In rosso i documenti con urgenza 4 o 5.')))
 
@@ -155,7 +156,7 @@ def vista_home(df: pd.DataFrame, dati_raw: dict) -> list:
 # --- 2. CAMPAGNE ONG -----------------------------------------------------------
 def testata_ong() -> Html:
     return Html(tema.rd(tema.sec_head(
-        'Campagne ONG', 'Comunicati delle organizzazioni',
+        'Campagne ONG',
         'Comunicati, report e prese di posizione delle organizzazioni della società civile monitorate.')))
 
 
@@ -195,7 +196,7 @@ ARTICOLI_MAPPA = 12
 
 def testata_ricerca() -> Html:
     return Html(tema.rd(
-        tema.sec_head('Ricerca e ONG', 'Dalla ricerca al lavoro delle ONG',
+        tema.sec_head('Ricerca e ONG',
                       'Una nostra proposta per avvicinare gli studi sui diritti digitali alle organizzazioni che se ne '
                       'occupano: quali articoli potrebbero servire a quali ONG.')
         + tema.callout('<strong>I legami sono proposte del radar</strong>, non rapporti dichiarati dagli autori o dalle '
@@ -250,7 +251,7 @@ def vista_ricerca(df: pd.DataFrame, n_mappa: int = ARTICOLI_MAPPA, ong=()) -> li
 # --- 3. GEOGRAFIA --------------------------------------------------------------
 def testata_geo() -> Html:
     return Html(tema.rd(tema.sec_head(
-        'Provvedimenti e geografia', 'Dove avvengono i fatti',
+        'Geografia',
         'Ambito geografico assegnato dalla pipeline NLP a ogni documento, per tipologia di contenuto e canale.')))
 
 
@@ -286,49 +287,48 @@ def vista_geo(df: pd.DataFrame, ordine_tipi: list[str]) -> list:
 # --- 4. NETWORK ----------------------------------------------------------------
 def testata_network() -> Html:
     return Html(tema.rd(
-        tema.sec_head('Network temi', 'Legami tra ONG, temi e notizie',
-                      'Ogni ONG è collegata ai temi del suo profilo e alle notizie che ha pubblicato. '
-                      'Le notizie di altre fonti si agganciano al tema con più parole chiave in comune; '
-                      'sotto la soglia minima restano fuori dal grafo, per non inventare associazioni deboli. '
-                      'Sono incluse le notizie degli ultimi 30 giorni o con urgenza 4-5.')
+        tema.sec_head('Network',
+                      'Ogni ONG è collegata ai temi del suo profilo e alle notizie che ha pubblicato negli ultimi '
+                      '30 giorni o con urgenza 4-5. Tocca un nome per seguirne i legami.')
         + tema.legenda([dati.GRUPPI_GRAFO[k] for k in ('ONG', 'Tema', 'Notizia', 'NotiziaGenerale')])))
 
 
-def vista_network(html_grafo: str, stats: dict) -> list:
+def vista_network(mappa: dict, stats: dict) -> list:
     return [
+        Pannello('', [MappaRadar(mappa, 'network')],
+                 nota='Trascina lo sfondo per spostarti, usa la rotella o due dita per lo zoom; con il mouse puoi anche '
+                      'spostare i nomi. Le notizie di altre fonti si agganciano al tema con più parole chiave in comune: '
+                      'è un legame indicativo, e sotto la soglia minima restano fuori.'),
         Html(tema.rd(tema.kpi_row([(fmt_int(stats['ONG']), 'organizzazioni'),
                                    (fmt_int(stats['Tema']), 'temi monitorati'),
                                    (fmt_int(stats['Notizia']), 'notizie ONG'),
                                    (fmt_int(stats['NotiziaGenerale']), 'notizie da altre fonti'),
                                    (fmt_int(stats['archi']), 'connessioni')]))),
-        Pannello('', [Grafo(html_grafo)],
-                 nota='Trascina i nodi per muovere la rete, usa la rotella per lo zoom, passa sopra un nodo per i dettagli. '
-                      'Il collegamento notizia → tema è calcolato per sovrapposizione lessicale: va letto come indicativo.'),
     ]
 
 
 # --- 5. POSIZIONAMENTO ---------------------------------------------------------
 def testata_posizionamento() -> Html:
-    assi = ('<table class="assi"><thead><tr><th>Asse</th><th>−1</th><th>+1</th></tr></thead><tbody>'
-            '<tr><th>Orizzontale</th><td>Italia</td><td>Mondo</td></tr>'
-            '<tr><th>Verticale</th><td>Tecnico</td><td>Legale</td></tr></tbody></table>')
     return Html(tema.rd(
-        tema.sec_head('Mappa di posizionamento', 'Dove si collocano le ONG',
-                      'Piano a due assi: ogni notizia ONG è un punto grigio, ogni ONG è il centroide delle sue '
-                      'notizie (cerchio viola, più grande se pubblica di più).') + assi))
+        tema.sec_head('Posizionamento',
+                      'Dove si collocano le ONG tra Italia e mondo, tra tecnica e diritto. Ogni cerchio è una ONG, nel '
+                      'punto medio dei suoi articoli e più grande se pubblica di più; ogni punto è un articolo.')))
 
 
 def vista_posizionamento(df_notizie: pd.DataFrame, centroidi: pd.DataFrame) -> list:
-    return [Pannello('', [Grafico(grafici.posizionamento(df_notizie, centroidi))],
-                     nota='Gli score derivano da regole sul profilo ONG (60%) e da parole chiave legali/tecniche '
-                          'nel testo (40%), più l\'ambito geografico degli articoli: è una stima, non una misura. '
-                          'Passa sopra i punti per i dettagli.')]
+    senza = centroidi[pd.to_numeric(centroidi['numero_articoli'], errors='coerce').fillna(0) <= 0]['nome']
+    fuori = f' Senza articoli raccolti, quindi non sulla mappa: {esc(", ".join(senza))}.' if len(senza) else ''
+    return [Pannello('', [MappaRadar(grafici.mappa_posizionamento(df_notizie, centroidi), 'posizionamento')],
+                     nota='Trascina per spostarti, usa la rotella o due dita per lo zoom; tocca una ONG per vedere i suoi '
+                          'articoli. Le posizioni derivano da regole sul profilo ONG (60%) e da parole chiave '
+                          'legali/tecniche nel testo (40%), più l\'ambito geografico degli articoli: è una stima, '
+                          'non una misura.' + fuori)]
 
 
 # --- 6. TEMI NEL TEMPO ---------------------------------------------------------
 def testata_tempo() -> Html:
     return Html(tema.rd(tema.sec_head(
-        'Analisi temporale', 'Andamento di fonti e temi',
+        'Temi nel tempo',
         'A · documenti pubblicati ogni mese, per fonte. B · tendenze dei temi tech e diritti digitali, '
         'per capire quali argomenti crescono o calano.')))
 
@@ -418,7 +418,7 @@ VALUTAZIONI = {'coperto': 'Già coperto', 'candidato_sottotema': 'Candidato sott
 
 def testata_topic() -> Html:
     return Html(tema.rd(
-        tema.sec_head('Topic emergenti', 'Argomenti nuovi scoperti dai dati',
+        tema.sec_head('Topic emergenti',
                       'Cluster di documenti trovati automaticamente da BERTopic. Sono proposte da validare a mano, '
                       'non temi ufficiali.')
         + tema.callout('Vista esplorativa, distinta dai temi curati: i trend di <em>Temi nel tempo</em> tracciano i '
@@ -544,7 +544,7 @@ def vista_metodo(df_master: pd.DataFrame, stamp: str, statico: bool, scarti: pd.
         voci.append('Questa è una <strong>fotografia statica</strong> del dashboard: i filtri sono fissati ai valori '
                     'indicati in ogni scheda e gli strumenti di correzione sono disponibili solo nel dashboard Streamlit.')
     return [Html(tema.rd(
-        tema.sec_head('Note di metodo', 'Da dove vengono questi numeri')
+        tema.sec_head('Metodo', 'Da dove vengono questi numeri e quali limiti hanno.')
         + '<div class="metodo"><ul>' + ''.join(f'<li>{v}</li>' for v in voci) + '</ul></div>')),
         Dettagli(f'Documenti non mostrati ({fmt_int(len(scarti))})', [Tabella(
             scarti[['data_pubblicazione', 'fonte', 'titolo', 'motivo_scarto']], formati={'data_pubblicazione': 'data'},

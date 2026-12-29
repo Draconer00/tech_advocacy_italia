@@ -1,0 +1,68 @@
+/* Adattamento degli elementi Streamlit allo stile del radar. */
+.stMainBlockContainer,.block-container{max-width:none!important;padding:4.6rem clamp(16px,3.4vw,64px) 2rem!important}
+[data-testid="stMarkdownContainer"] .rd p{margin:0}
+[data-testid="stMarkdownContainer"]:has(>.rd){margin-bottom:0!important}
+.rd [data-testid="stHeaderActionElements"]{display:none}
+
+/* barra in alto */
+header[data-testid="stHeader"]{background:#fff;border-bottom:1px solid #0c1c2e;height:3.9rem}
+[data-testid="stTopNavLink"] span,[data-testid="stTopNavLink"] p{font-size:.95rem!important;font-weight:500}
+[data-testid="stTopNavLink"]{border-radius:999px!important;padding:.35rem .7rem!important}
+[data-testid="stTopNavSection"]>span:first-child{font-size:0}
+[data-testid="stTopNavSection"]>span:first-child::after{content:"Altro";font-size:.95rem;font-weight:500}
+[data-testid="stTopNavLink"][aria-current="page"]{background:#0c1c2e!important}
+[data-testid="stTopNavLink"][aria-current="page"] *{color:#fff!important}
+
+/* pannelli = st.container(key="pannello_N"): sezione con linea in alto, senza scatola */
+[class*="st-key-pannello_"]{border:0!important;border-top:1px solid #0c1c2e!important;border-radius:0!important;padding:16px 0 20px!important}
+[class*="st-key-filtri_"]{background:#f3f6fb;border:0!important;border-radius:16px!important;padding:16px 20px 18px!important}
+[class*="st-key-filtri_"] [data-baseweb="select"]>div,[class*="st-key-filtri_"] [data-baseweb="input"],[class*="st-key-filtri_"] [data-baseweb="base-input"]{background:#fff}
+span[data-baseweb="tag"]{background:#e7edfd!important;color:#173da8!important}
+span[data-baseweb="tag"] svg{fill:#173da8}
+.stMultiSelect [data-baseweb="select"]>div{max-height:6.5rem;overflow-y:auto}
+[data-testid="stWidgetLabel"] p{font-size:.92rem;color:#0c1c2e;font-weight:500}
+[data-testid="stExpander"] details{background:#fff;border:1px solid #d9e0e8;border-radius:12px}
+[data-testid="stExpander"] summary p{font-size:1rem;font-weight:500}
+/* strumenti operatore: non fanno parte della vista condivisa */
+[class*="st-key-operatore"] [data-testid="stExpander"] details{border:1px dashed #1f4fd8}
+
+/* pulsanti ed elenco delle sezioni in homepage */
+.st-key-pulsanti a[data-testid="stPageLink-NavLink"]{border-radius:999px;padding:.7rem 1.4rem;border:1.5px solid #0c1c2e}
+.st-key-pulsanti a[data-testid="stPageLink-NavLink"] p{font-weight:600;font-size:1.02rem}
+.st-key-pulsanti [data-testid="stElementContainer"]:first-child a{background:#1f4fd8;border-color:#1f4fd8}
+.st-key-pulsanti [data-testid="stElementContainer"]:first-child a p{color:#fff}
+.st-key-pulsanti a:hover{background:#0c1c2e!important;border-color:#0c1c2e}
+.st-key-pulsanti a:hover p{color:#fff!important}
+.st-key-elenco_sezioni{gap:0!important;border-top:1px solid #0c1c2e}
+[class*="st-key-voce_"]{position:relative;display:grid!important;grid-template-columns:4rem minmax(0,1.1fr) minmax(0,1fr);align-items:center;gap:0 20px!important;
+  border-bottom:1px solid #d9e0e8;padding:clamp(10px,1.3vw,20px) 0;transition:background .15s,padding .15s}
+[class*="st-key-voce_"]>*{width:auto!important}
+[class*="st-key-voce_"] a[data-testid="stPageLink-NavLink"]{padding:0;background:none!important;position:static}
+[class*="st-key-voce_"] a[data-testid="stPageLink-NavLink"]::after{content:"";position:absolute;inset:0}
+[class*="st-key-voce_"] a[data-testid="stPageLink-NavLink"] p{font-family:"Bricolage Grotesque",sans-serif;font-weight:700;font-size:clamp(1.6rem,3.6vw,3.3rem);
+  line-height:1.05;letter-spacing:-.03em;white-space:normal;color:#0c1c2e}
+[class*="st-key-voce_"]:hover,[class*="st-key-voce_"]:focus-within{background:#e7edfd;padding-left:16px;padding-right:16px}
+[class*="st-key-voce_"]:hover a p,[class*="st-key-voce_"]:focus-within a p{color:#1f4fd8!important}
+
+@media (max-width:820px){
+  .stMainBlockContainer,.block-container{padding-left:16px!important;padding-right:16px!important}
+  [class*="st-key-voce_"]{grid-template-columns:2.2rem minmax(0,1fr);gap:2px 8px!important}
+  [class*="st-key-voce_"]>*:nth-child(3){grid-column:2}
+  [data-testid="stExpandSidebarButton"]{width:auto!important;padding:0 14px!important;border:1.5px solid #0c1c2e!important;border-radius:999px!important}
+  [data-testid="stExpandSidebarButton"] *{display:none}
+  [data-testid="stExpandSidebarButton"]::after{content:"Menu";font:600 1rem "IBM Plex Sans",sans-serif;color:#0c1c2e}
+}
+/* nome del sito nella barra, dove il menu lascia posto */
+@media (max-width:767px),(min-width:1340px){
+  header[data-testid="stHeader"]::after{content:"Radar Diritti Digitali";position:absolute;right:clamp(16px,3.4vw,64px);top:50%;transform:translateY(-50%);
+    font:700 1.1rem "Bricolage Grotesque","IBM Plex Sans",sans-serif;letter-spacing:-.01em;color:#0c1c2e;pointer-events:none}
+}
+/* menu a tutto schermo sul telefono */
+@media (max-width:767px){
+  section[data-testid="stSidebar"][aria-expanded="true"]{width:100%!important;min-width:100%!important;max-width:100%!important;background:#fff}
+  [data-testid="stSidebarNavLink"]{padding:.6rem .5rem!important;border-radius:12px}
+  [data-testid="stSidebarNavLink"] *{font-family:"Bricolage Grotesque","IBM Plex Sans",sans-serif!important;font-size:1.6rem!important;font-weight:700!important;line-height:1.2!important;color:#0c1c2e!important}
+  [data-testid="stSidebarNavLink"][aria-current="page"]{background:#e7edfd!important}
+  [data-testid="stSidebarNavLink"][aria-current="page"] *{color:#1f4fd8!important}
+  [class*="st-key-voce_"]{padding:14px 0!important}
+}

@@ -1,0 +1,44 @@
+:host{display:block}
+.guscio{--ink:#0c1c2e;--muted:#4d5c6c;--line:#d9e0e8;--accent:#1f4fd8;--soft:#e7edfd;position:relative;
+  height:clamp(480px,calc(100svh - 280px),980px);background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden;
+  font:400 15px/1.45 "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink)}
+.guscio.intera{position:fixed;inset:0;height:100%;z-index:1000000;border:0;border-radius:0}
+.guscio:fullscreen{height:100%;border:0;border-radius:0}
+.guscio *{box-sizing:border-box}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;outline-offset:-3px}
+canvas:focus-visible{outline:3px solid var(--accent)}
+canvas.mano{cursor:pointer}canvas.presa{cursor:grabbing}
+button,select{font:inherit;color:inherit}
+.comandi{position:absolute;top:12px;left:12px;right:12px;display:flex;gap:8px;pointer-events:none}
+.comandi>*{pointer-events:auto;height:44px;border:1px solid var(--line);background:#fff;border-radius:22px;cursor:pointer}
+.comandi select{padding:0 14px;max-width:min(260px,46vw);min-width:0}
+.comandi button{width:44px;flex:none;font-size:20px;line-height:1;display:grid;place-items:center}
+.comandi>*:hover{border-color:var(--accent)}
+.comandi>*:focus-visible,.scheda button:focus-visible,.scheda a:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
+.comandi svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.spazio{flex:1;visibility:hidden}
+.nota{position:absolute;pointer-events:none;max-width:300px;background:var(--ink);color:#fff;border-radius:10px;padding:8px 12px;font-size:14px;line-height:1.35}
+.nota small{display:block;color:#c5d0dc;font-size:12.5px}
+.scheda{position:absolute;top:68px;right:12px;width:min(360px,calc(100% - 24px));max-height:calc(100% - 80px);overflow:auto;background:#fff;
+  border:1px solid var(--ink);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px}
+.scheda>*{flex:none}
+.scheda h4{margin:0;padding-right:36px;font:700 20px/1.2 "Bricolage Grotesque","IBM Plex Sans",sans-serif;letter-spacing:-.01em}
+.scheda h5{margin:4px 0 0;font-size:14px;font-weight:600}
+.scheda p{margin:0;color:var(--muted)}
+.scheda a{color:var(--accent)}
+.scheda ul{margin:0;padding:0;list-style:none}
+.scheda li{border-top:1px solid var(--line);padding:9px 0;font-size:14.5px;line-height:1.35}
+.scheda li small{display:block;color:var(--muted)}
+.voci{display:flex;flex-wrap:wrap;gap:6px}
+.voci button{border:0;border-radius:16px;background:var(--soft);color:#173da8;padding:6px 12px;cursor:pointer;font-size:14px}
+.voci button:hover{background:var(--accent);color:#fff}
+.chiudi{position:absolute;top:10px;right:10px;width:40px;height:40px;border:0;background:none;font-size:24px;cursor:pointer;border-radius:50%}
+.chiudi:hover{background:var(--soft)}
+@media (max-width:640px){
+  .guscio{height:clamp(600px,calc(100svh - 110px),860px)}
+  .scheda{top:auto;bottom:0;left:0;right:0;width:100%;max-height:56%;border-width:1px 0 0;border-radius:18px 18px 0 0}
+}
+/* Tablet e finestre strette: meno larghezza per i nomi, quindi più altezza. */
+@media (min-width:641px) and (max-width:1024px){
+  .guscio{height:clamp(640px,calc(100svh - 110px),900px)}
+}

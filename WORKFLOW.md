@@ -126,7 +126,9 @@ In the **Ricerca e ONG** tab, click a link to confirm, remove or move it, or dra
 python -m streamlit run app/dashboard.py
 ```
 
-Opens the interactive dashboard at `http://localhost:8501`.
+Opens the site at `http://localhost:8501`. Each section has its own address, for example `http://localhost:8501/network`.
+
+After editing the map files (`app/mappa_*.js`) restart the dashboard: they are read only at startup.
 
 ---
 

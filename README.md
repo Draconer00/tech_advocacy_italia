@@ -44,13 +44,16 @@ tech_advocacy_italia/
 │   └── prepara_gold.py        ← generates the stratified gold-set annotation worksheet
 │
 ├── app/
-│   ├── dashboard.py           ← Streamlit interactive dashboard (9 tabs) + operator tools
+│   ├── dashboard.py           ← Streamlit site: home page, top menu, 9 sections, operator tools
 │   ├── export_html.py         ← static HTML export of the dashboard (for beta testers)
-│   ├── viste.py               ← tab content as target-neutral blocks, shared by dashboard and export
+│   ├── viste.py               ← section content as target-neutral blocks, shared by dashboard and export
 │   ├── mappa_ricerca.js/.css  ← interactive NGO–paper map, shared by dashboard (editable) and export (read-only)
-│   ├── grafici.py             ← Plotly figures and vis-network graph
+│   ├── mappa_radar.js/.css    ← Network and Posizionamento maps (canvas), shared by dashboard and export
+│   ├── grafici.py             ← Plotly figures and data for the maps
 │   ├── dati.py                ← data loading and preparation (no Streamlit dependency)
-│   └── tema.py                ← design system: colour tokens, fonts, CSS, Plotly template
+│   ├── tema.py                ← design system: colour tokens, fonts, menu sections, Plotly template
+│   ├── componenti.css         ← look of the components, shared by dashboard and export
+│   └── streamlit.css          ← adapts Streamlit's own widgets, top bar and mobile menu
 │
 ├── data/
 │   ├── raw/                   ← Append-only raw CSV files (git-ignored)
@@ -158,16 +161,16 @@ Garante pages expose no publication date: it is read from the document itself (n
 
 ## Dashboard
 
-The Streamlit dashboard provides seven analytical views plus a methodology tab. Its look (palette, fonts, panels, document cards) is defined once in `app/tema.py` and the tab content once in `app/viste.py`, so the dashboard and the static HTML export (see *Sharing a static snapshot* below) stay identical by construction. Interactive filters and operator tools (corrections, manual entries, keyword profiles, sub-theme management) exist only in the dashboard, inside dashed "Strumenti operatore" panels.
+The dashboard works as a website: a home page, a menu at the top (full screen on phones) and one address per section, so a section can be linked directly. Only the open section is computed, and filters keep their values when you change section. The look is defined once in `app/tema.py` and `app/componenti.css`, and the section content once in `app/viste.py`, so the dashboard and the static HTML export (see *Sharing a static snapshot* below) stay identical by construction. Interactive filters and operator tools (corrections, manual entries, keyword profiles, sub-theme management) exist only in the dashboard, inside dashed "Strumenti operatore" panels.
 
-| Tab | Description |
+| Section | Description |
 |-----|-------------|
 | Panoramica | Rolling overview across **all** processed sources with urgency-coded document feed, correction interface, filters by source category (see below), source, geography, urgency and time window, and a per-source raw-feed preview (titles from `data/raw/*_sample.csv`, shown even for sources not yet processed by the NLP pipeline) |
 | Campagne ONG | Aggregated feed from all monitored civil society organisations, plus a form to manually add NGO documents (statements, testimony) that aren't published via RSS |
 | Ricerca e ONG | **Our proposal** for bringing research to the work of the NGOs. An interactive map links the monitored NGOs to the most relevant papers (12 by default); a table below lists all the other links. The radar proposes a link when the full text **names** the NGO (OpenAlex search, sentence not verified) or the paper is **similar** to one of its documents (a shared specific theme and embedding similarity ≥ 0.65); papers with both come first. Each link can be confirmed, removed, moved to another NGO or drawn by hand; decisions are appended to `data/utils/legami_ricerca.csv` together with what the radar had proposed |
 | Geografia | Geographic scope of every document across all sources, by content type and collection channel, with the full document list |
-| Network temi | Force-directed graph: NGOs → focus topics → recent documents, with an editable curated keyword profile per NGO to improve topic matching |
-| Posizionamento | 2D Cartesian map: Italy↔Global (X) × Technical↔Legal (Y) |
+| Network | Map of NGOs → focus topics → recent documents: names are readable on arrival, article titles appear when zooming in, and choosing a name opens its links. The operator can edit the keyword profile of each NGO to improve topic matching |
+| Posizionamento | Map of the NGOs: Italy↔Global (X) × Technical↔Legal (Y). An estimate based on rules and hand-assigned profiles, not a measurement |
 | Temi nel tempo | Monthly document volume and **theme trends over time** — themes are matched against a curated lexicon (`data/utils/temi.csv`: Privacy, AI, Surveillance, …) rather than raw TF-IDF tokens, so the trend lines track meaningful topics instead of frequent-but-noisy words. A selector switches between macro-themes, sub-themes or both; each sub-theme shows its introduction date |
 | Topic Emergenti | **Unsupervised topic discovery** (BERTopic): clusters the corpus into emergent topics *not* defined in the lexicon, with distinctive keywords, example documents, and monthly trends. Explicitly exploratory (statistical, may shift between runs) and kept distinct from the curated theme trends; each topic is compared with the existing themes (already covered / sub-theme candidate / outside the lexicon), and the operator can **promote a topic to a sub-theme** or edit/retire sub-themes directly from this tab (validated, with backup). Report generated offline by `nlp/topic_discovery.py` |
 | Metodo | How the data are produced, and the list of discarded documents with the reason |
@@ -192,7 +195,7 @@ python app/export_html.py          # self-contained file, works offline (~6 MB)
 python app/export_html.py --cdn    # lighter file, loads plotly.js from a CDN
 ```
 
-Writes `export/radar_diritti_digitali_<date>_<time>.html` (git-ignored, never overwritten): the same tabs, Plotly charts and network graph as the dashboard, with filters fixed to the values shown in each tab. Read-only on all datasets.
+Writes `export/radar_diritti_digitali_<date>_<time>.html` (git-ignored, never overwritten): the same home page, menu, charts and maps as the dashboard, with filters fixed to the values shown in each section. Read-only on all datasets.
 
 A standalone SQL utility (`app/db_manager.py`) provides direct database access and schema inspection; it is run separately and is not yet wired into the dashboard as a tab.
 

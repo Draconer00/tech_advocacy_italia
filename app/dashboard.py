@@ -1,11 +1,11 @@
 """
 Dashboard Streamlit del Radar Diritti Digitali.
 
-Aggrega i dati NLP-processati e li presenta in nove schede (panoramica, campagne
-ONG, ricerca, geografia, network temi, mappa di posizionamento, analisi temporale, topic
-emergenti, note di metodo).
+Aggrega i dati NLP-processati e li presenta come un sito: una homepage e nove
+sezioni (tema.SEZIONI), ognuna con il suo indirizzo e raggiungibile dal menu in alto.
+Viene calcolata solo la sezione aperta.
 
-Il contenuto delle schede è descritto in app/viste.py come blocchi neutri e reso
+Il contenuto delle sezioni è descritto in app/viste.py come blocchi neutri e reso
 qui con i widget Streamlit; app/export_html.py rende gli stessi blocchi in HTML
 statico per i beta tester. Lo stile (token, CSS, template Plotly) è in app/tema.py.
 Solo la dashboard ha i filtri interattivi e gli strumenti operatore (correzioni
@@ -17,7 +17,6 @@ from datetime import datetime
 
 import pandas as pd
 import streamlit as st
-import streamlit.components.v1 as components
 
 CARTELLA_APP = os.path.dirname(os.path.abspath(__file__))
 for _p in (CARTELLA_APP, os.path.abspath(os.path.join(CARTELLA_APP, '..'))):
@@ -36,7 +35,8 @@ from utils.legami_ricerca import carica_revisioni, salva_revisioni  # noqa: E402
 from utils.ong_manual_entries import salva_documento_manuale  # noqa: E402
 from nlp.theme_matching import STATI as STATI_TEMA, SOGLIA_SOTTOTEMA, salva_registro_temi  # noqa: E402
 
-st.set_page_config(page_title=tema.TITOLO, page_icon="⚖️", layout="wide")
+st.set_page_config(page_title=tema.TITOLO, page_icon="⚖️", layout="wide",
+                   initial_sidebar_state="collapsed")
 st.markdown(tema.css_streamlit(), unsafe_allow_html=True)
 
 # --- DATI (cache sui loader puri di app/dati.py) ------------------------------
@@ -56,14 +56,20 @@ carica_dati_agcom = st.cache_data(dati.carica_dati_agcom)
 
 
 @st.cache_data
-def grafo_network(df_ong: pd.DataFrame, profilo: dict, correzioni: dict) -> tuple[str, dict]:
+def grafo_network(df_ong: pd.DataFrame, profilo: dict, correzioni: dict) -> tuple[dict, dict]:
     fonti_generaliste = {
         "Tech News Italiane": carica_dati_tech_news(),
         "RSS Regolatori Europei": carica_dati_rss_eu(), "Parlamento Europeo": carica_dati_eu_parl(),
         "AGCOM": carica_dati_agcom(),
     }
     G = dati.costruisci_grafo(df_ong, fonti_generaliste, profilo, correzioni)
-    return grafici.html_grafo(G), dati.statistiche_grafo(G)
+    return grafici.mappa_rete(G), dati.statistiche_grafo(G)
+
+
+@st.cache_data
+def posizioni_ong(df_ong: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    # salva=True: aggiorna ong_posizioni_permanenti.csv quando cambiano i documenti
+    return dati.prepara_posizionamento(df_ong, salva=True)
 
 
 df_unificato = carica_dati_unificati()
@@ -77,9 +83,10 @@ _contatore_pannelli = [0]
 
 def pannello():
     """st.container con bordo e chiave 'pannello_N': la chiave diventa la classe CSS
-    st-key-pannello_N, che tema.CSS_STREAMLIT colora come i .panel dell'export."""
+    st-key-pannello_N, a cui app/streamlit.css dà l'aspetto dei .panel dell'export."""
     _contatore_pannelli[0] += 1
     return st.container(border=True, key=f"pannello_{_contatore_pannelli[0]}")
+
 
 def _column_config(formati: dict, etichette: dict) -> dict:
     cfg = {}
@@ -104,6 +111,11 @@ _mappa_ricerca = st.components.v2.component(
 export default function({data, parentElement, setTriggerValue}) {
   return mappaRicerca(parentElement, data, azione => setTriggerValue('azione', azione));
 }""")
+
+
+_mappa_radar = st.components.v2.component(
+    "mappa_radar",
+    js=tema.mappa_radar_js() + "\nexport default ({data, parentElement}) => mappaRadar(parentElement, data);")
 
 
 def _registra_revisione() -> None:
@@ -139,8 +151,8 @@ def rendi(blocchi: list) -> None:
         elif isinstance(b, V.Tabella):
             st.dataframe(b.df.rename(columns=b.etichette), hide_index=True, width='stretch',
                          column_config=_column_config(b.formati, b.etichette))
-        elif isinstance(b, V.Grafo):
-            components.html(b.html, height=b.altezza)
+        elif isinstance(b, V.MappaRadar):
+            _mappa_radar(data={**b.dati, 'css': tema.mappa_radar_css()}, key=f"mappa_{b.chiave}")
         elif isinstance(b, V.MappaRicerca):
             _mappa_ricerca(data={**b.dati, 'css': tema.mappa_ricerca_css()}, key="mappa_ricerca",
                            on_azione_change=_registra_revisione)
@@ -151,10 +163,17 @@ def rendi(blocchi: list) -> None:
 
 
 def filtri_pannello():
-    """Pannello bianco che ospita i widget di filtro (nell'export: riepilogo)."""
-    c = pannello()
-    c.markdown(tema.rd(tema.panel_head('Filtri')), unsafe_allow_html=True)
-    return c
+    """Riquadro che ospita i widget di filtro (nell'export: riepilogo)."""
+    _contatore_pannelli[0] += 1
+    return st.container(key=f"filtri_{_contatore_pannelli[0]}")
+
+
+def filtro(nome: str, predefinito=None) -> str:
+    """Chiave di un filtro che resta com'è anche cambiando sezione (vedi il ciclo prima del menu)."""
+    chiave = f"f_{nome}"
+    if predefinito is not None:
+        st.session_state.setdefault(chiave, predefinito)
+    return chiave
 
 
 def strumenti_operatore(chiave: str):
@@ -162,18 +181,30 @@ def strumenti_operatore(chiave: str):
     return st.container(key=f"operatore_{chiave}")
 
 
-# --- MASTHEAD E SCHEDE -----------------------------------------------------------
 aggiornamento = dati.data_aggiornamento()
 stamp = f"Dati al {aggiornamento:%d/%m/%Y %H:%M}" if aggiornamento else "Dati non disponibili"
-rendi([V.masthead(df_master, stamp)])
 
-(tab_home, tab_ong, tab_ricerca, tab_geo, tab_network, tab_posizionamento,
- tab_tempo, tab_topic, tab_metodo) = st.tabs([etichetta for _, etichetta in tema.SCHEDE])
+
+# ==========================================
+# HOMEPAGE
+# ==========================================
+def pagina_inizio():
+    rendi([V.testata_inizio(df_master, stamp)])
+    with st.container(key="pulsanti", horizontal=True):
+        st.page_link(PAGINE['home'], label="Leggi le notizie")
+        st.page_link(PAGINE['network'], label="Esplora la rete")
+    with st.container(key="elenco_sezioni"):
+        for n, (sid, nome, _, descrizione) in enumerate(tema.SEZIONI[1:], 1):
+            with st.container(key=f"voce_{sid}"):
+                st.markdown(tema.rd(f'<span class="stamp">{n:02d}</span>'), unsafe_allow_html=True)
+                st.page_link(PAGINE[sid], label=nome)
+                st.markdown(tema.rd(tema.esc(descrizione)), unsafe_allow_html=True)
+
 
 # ==========================================
 # 1. PANORAMICA (HOME RADAR)
 # ==========================================
-with tab_home:
+def pagina_home():
     rendi([V.testata_home()])
 
     with filtri_pannello():
@@ -181,24 +212,25 @@ with tab_home:
         categorie_disponibili = sorted(df_master['categoria'].dropna().unique())
         categorie_selezionate = st.multiselect(
             "Categoria fonte — Ufficiale (fatti) · Stampa · Blog/Opinione · Società civile",
-            options=categorie_disponibili, default=categorie_disponibili,
+            options=categorie_disponibili, placeholder="Tutte", key=filtro('categorie'),
             help="Filtra per natura della fonte: distingue gli atti ufficiali da stampa e opinioni.")
         col_f1, col_f2, col_f3, col_f4 = st.columns(4)
         with col_f1:
-            fonti_selezionate = st.multiselect("Fonte", options=df_master['fonte'].unique(),
-                                               default=df_master['fonte'].unique())
+            fonti_selezionate = st.multiselect("Fonte", options=sorted(df_master['fonte'].dropna().unique()),
+                                               placeholder="Tutte", key=filtro('fonti'))
         with col_f2:
             aree_selezionate = st.multiselect("Area geografica", options=df_master['ambito_geografico'].unique(),
-                                              default=df_master['ambito_geografico'].unique())
+                                              placeholder="Tutte", key=filtro('aree'))
         with col_f3:
-            livello_allarme = st.slider("Urgenza minima", min_value=1, max_value=5, value=SOGLIA_RILEVANTE,
+            livello_allarme = st.slider("Urgenza minima", min_value=1, max_value=5, key=filtro('urgenza', SOGLIA_RILEVANTE),
                                         help="Da 3 in su la notizia è considerata rilevante. Abbassa a 1 per vedere tutto.")
         with col_f4:
             intervallo_giorni = st.selectbox("Intervallo temporale", options=dati.INTERVALLI_HOME,
-                                             index=dati.INTERVALLO_HOME_DEFAULT, format_func=lambda x: x[0])
+                                             key=filtro('intervallo', dati.INTERVALLI_HOME[dati.INTERVALLO_HOME_DEFAULT]),
+                                             format_func=lambda x: x[0])
 
-    df_filtrato = dati.filtra_master(df_master, intervallo_giorni[1], categorie_selezionate,
-                                     fonti_selezionate, aree_selezionate, livello_allarme)
+    df_filtrato = dati.filtra_master(df_master, intervallo_giorni[1], categorie_selezionate or None,
+                                     fonti_selezionate or None, aree_selezionate or None, livello_allarme)
     rendi(V.vista_home(df_filtrato, carica_dati_raw_per_fonte()))
 
     # === SISTEMA HUMAN-IN-THE-LOOP ===
@@ -257,20 +289,20 @@ with tab_home:
                 else:
                     st.info("Nessuna modifica selezionata per il salvataggio.")
 
+
 # ==========================================
 # 2. CAMPAGNE ONG
 # ==========================================
-with tab_ong:
+def pagina_ong():
     rendi([V.testata_ong()])
     ong_con_documenti = set(df_ong['nome_organizzazione'].unique()) if not df_ong.empty else set()
     rendi(V.avviso_ong_mancanti(sorted(set(PROFILI_ONG.keys()) - ong_con_documenti)))
 
-    if df_ong.empty:
-        ong_selezionate = []
-    else:
+    ong_selezionate = []
+    if not df_ong.empty:
         with filtri_pannello():
-            ong_selezionate = st.multiselect("Organizzazioni", options=df_ong['nome_organizzazione'].unique(),
-                                             default=df_ong['nome_organizzazione'].unique())
+            ong_selezionate = st.multiselect("Organizzazioni", options=sorted(ong_con_documenti),
+                                             placeholder="Tutte", key=filtro('organizzazioni')) or list(ong_con_documenti)
     df_ong_vista = dati.ong_come_unificato(df_ong[df_ong['nome_organizzazione'].isin(ong_selezionate)]
                                            if not df_ong.empty else df_ong)
     rendi(V.vista_ong(df_ong_vista, len(ong_selezionate)))
@@ -300,6 +332,7 @@ with tab_ong:
                         carica_dati_ong.clear()
                         st.rerun()
 
+
 # ==========================================
 # RICERCA (ARTICOLI SCIENTIFICI)
 # ==========================================
@@ -320,48 +353,51 @@ def scheda_ricerca():
         with filtri_pannello():
             c1, c2 = st.columns(2)
             temi = c1.multiselect("Temi", sorted({t for x in df['temi'] for t in x.split('|') if t}),
-                                  placeholder="Tutti", key="ricerca_temi")
+                                  placeholder="Tutti", key=filtro('ricerca_temi'))
             ong = c2.multiselect("ONG", sorted({v['ong'] for c in df['ong_collegate'] for v in c}),
-                                 placeholder="Tutte", key="ricerca_ong")
-            testo = c1.text_input("Cerca nel titolo o nel riassunto", key="ricerca_testo")
-            n = c2.slider("Articoli nella mappa", 4, 24, V.ARTICOLI_MAPPA, key="ricerca_n")
-            senza = c2.toggle("Includi articoli senza legami", key="ricerca_senza")
+                                 placeholder="Tutte", key=filtro('ricerca_ong'))
+            testo = c1.text_input("Cerca nel titolo o nel riassunto", key=filtro('ricerca_testo'))
+            n = c2.slider("Articoli nella mappa", 4, 24, key=filtro('ricerca_n', V.ARTICOLI_MAPPA))
+            senza = c2.toggle("Includi articoli senza legami", key=filtro('ricerca_senza'))
         rendi(V.vista_ricerca(dati.filtra_ricerca(df, temi, ong, not senza, testo), n, ong))
     finally:
         _contatore_pannelli[0] = prima
 
 
-with tab_ricerca:
+def pagina_ricerca():
     scheda_ricerca()
+
 
 # ==========================================
 # 3. GEOGRAFIA (tutte le fonti)
 # ==========================================
-with tab_geo:
+def pagina_geografia():
     rendi([V.testata_geo()])
     ordine_tipi = df_master['tipo'].value_counts().index.tolist()
     with filtri_pannello():
         col_f1, col_f2 = st.columns(2)
         with col_f1:
-            filtro_tipo = st.multiselect("Tipo di contenuto", options=ordine_tipi, default=ordine_tipi)
+            filtro_tipo = st.multiselect("Tipo di contenuto", options=ordine_tipi, placeholder="Tutti",
+                                         key=filtro('tipi'))
         with col_f2:
-            filtro_area = st.selectbox("Area geografica", ["Tutte le aree"] + V.AREE)
-    df_geo = df_master[df_master['tipo'].isin(filtro_tipo)]
+            filtro_area = st.selectbox("Area geografica", ["Tutte le aree"] + V.AREE, key=filtro('area_geo'))
+    df_geo = df_master[df_master['tipo'].isin(filtro_tipo or ordine_tipi)]
     if filtro_area != "Tutte le aree":
         df_geo = df_geo[df_geo['ambito_geografico'] == filtro_area]
     rendi(V.vista_geo(df_geo, ordine_tipi))
 
+
 # ==========================================
 # 4. NETWORK ONG <-> TEMI
 # ==========================================
-with tab_network:
+def pagina_network():
     rendi([V.testata_network()])
     profilo_keywords_ong = carica_profilo_keywords_ong()
     if df_ong.empty:
         rendi([V.Html(tema.rd(tema.callout('Nessun dato ONG disponibile per costruire il network.', 'warn')))])
     else:
-        html_grafo, stats = grafo_network(df_ong, profilo_keywords_ong, dati.correzioni_ong_manuali())
-        rendi(V.vista_network(html_grafo, stats))
+        mappa, stats = grafo_network(df_ong, profilo_keywords_ong, dati.correzioni_ong_manuali())
+        rendi(V.vista_network(mappa, stats))
 
     with strumenti_operatore('network'):
         with st.expander("Strumenti operatore · Profilo parole chiave ONG"):
@@ -416,22 +452,22 @@ with tab_network:
                     else:
                         st.info("Nessuna modifica effettuata")
 
+
 # ==========================================
 # 5. MAPPA DI POSIZIONAMENTO
 # ==========================================
-with tab_posizionamento:
+def pagina_posizionamento():
     rendi([V.testata_posizionamento()])
     if df_ong.empty:
         rendi([V.Html(tema.rd(tema.callout('Nessun dato ONG disponibile.', 'warn')))])
     else:
-        # salva=True: aggiorna ong_posizioni_permanenti.csv (come prima del refactor)
-        df_notizie_pos, centroidi_ong = dati.prepara_posizionamento(df_ong, salva=True)
-        rendi(V.vista_posizionamento(df_notizie_pos, centroidi_ong))
+        rendi(V.vista_posizionamento(*posizioni_ong(df_ong)))
+
 
 # ==========================================
 # 6. ANALISI TEMPORALE
 # ==========================================
-with tab_tempo:
+def pagina_tempo():
     rendi([V.testata_tempo()])
     df_temporale = carica_dati_per_analisi_temporale()
     if df_temporale.empty:
@@ -441,7 +477,7 @@ with tab_tempo:
     else:
         with filtri_pannello():
             scelta_intervallo = st.selectbox("Periodo di analisi", options=dati.INTERVALLI_TEMPO,
-                                             format_func=lambda x: x[0], index=0)
+                                             format_func=lambda x: x[0], key=filtro('periodo'))
         df_periodo = dati.filtra_periodo(df_temporale, scelta_intervallo[1])
         ordine_fonti = df_temporale['fonte'].value_counts().index.tolist()
         rendi(V.vista_tempo_a(df_periodo, ordine_fonti, dati.sanzioni_mensili(df_periodo)))
@@ -449,10 +485,11 @@ with tab_tempo:
         reg_temi = carica_registro()
         reg_attivi = reg_temi[reg_temi['stato'] == 'attivo']
         with filtri_pannello():
-            livello = st.radio("Livello dei temi", dati.LIVELLI_TEMI, horizontal=True, key="livello_temi_trend",
+            livello = st.radio("Livello dei temi", dati.LIVELLI_TEMI, horizontal=True, key=filtro('livello_temi'),
                                help="I macro-temi includono anche i documenti dei loro sotto-temi.")
         df_kw = dati.conteggio_temi_mensile(df_periodo, dati.temi_ammessi(livello, reg_temi))
         rendi(V.vista_tempo_b(df_kw, livello, reg_attivi[reg_attivi['padre'] != '']))
+
 
 # ==========================================
 # 7. TOPIC EMERGENTI + GESTIONE SOTTO-TEMI
@@ -461,7 +498,7 @@ ETICHETTE_VALUTAZIONE_TOPIC = {
     'coperto': 'già coperto', 'candidato_sottotema': 'candidato sotto-tema', 'fuori_lessico': 'fuori lessico',
 }
 
-with tab_topic:
+def pagina_topic():
     rendi([V.testata_topic()])
     df_topic, df_trend = carica_topic_emergenti()
     rendi(V.vista_topic(df_topic, df_trend))
@@ -471,7 +508,7 @@ with tab_topic:
         with filtri_pannello():
             scelti = st.multiselect(
                 "Topic da confrontare (massimo 8)", options=sorted(etichetta.keys()),
-                default=df_topic.nlargest(5, 'dimensione')['topic_id'].astype(int).tolist(),
+                key=filtro('topic', df_topic.nlargest(5, 'dimensione')['topic_id'].astype(int).tolist()),
                 format_func=lambda t: etichetta.get(t, f"#{t}"), max_selections=8)
         rendi(V.vista_topic_trend(df_topic, df_trend, scelti))
 
@@ -581,8 +618,22 @@ with tab_topic:
                         _salva_registro(pd.concat([registro[registro['padre'] == ''], sotto_mod], ignore_index=True),
                                         "Sotto-temi aggiornati.")
 
+
 # ==========================================
 # 8. NOTE DI METODO
 # ==========================================
-with tab_metodo:
+def pagina_metodo():
     rendi(V.vista_metodo(df_master, stamp, statico=False, scarti=carica_scarti()))
+
+
+# ==========================================
+# MENU IN ALTO
+# ==========================================
+# Streamlit dimentica i widget delle sezioni chiuse: riscrivere i filtri li conserva.
+for _k in [k for k in st.session_state if str(k).startswith('f_')]:
+    st.session_state[_k] = st.session_state[_k]
+
+PAGINE = {sid: st.Page(globals()[f'pagina_{sid}'], title=nome, url_path=indirizzo or None, default=sid == 'inizio')
+          for sid, nome, indirizzo, _ in tema.SEZIONI}
+st.navigation(list(PAGINE.values()), position="top").run()
+rendi([V.Html(tema.rd(tema.piede(stamp)))])

@@ -3,8 +3,8 @@ Export del Radar Diritti Digitali in un unico file HTML statico, da condividere
 con i beta tester senza installare nulla.
 
 Rende gli stessi blocchi della dashboard (app/viste.py) con lo stesso stile
-(app/tema.py): stesse schede, stessi grafici Plotly interattivi (zoom, tooltip),
-stesso grafo vis-network. I filtri sono fissati ai valori indicati in ogni scheda
+(app/tema.py): stessa homepage, stesso menu, stessi grafici Plotly interattivi
+(zoom, tooltip) e stesse mappe. I filtri sono fissati ai valori indicati in ogni scheda
 e gli strumenti operatore (correzioni, inserimenti manuali) non sono inclusi.
 
 Sola lettura: non modifica nessun dataset. Ogni export è un file nuovo con
@@ -18,7 +18,6 @@ Uso:
 from __future__ import annotations
 
 import argparse
-import html
 import os
 import sys
 from datetime import datetime
@@ -28,6 +27,7 @@ for _p in (CARTELLA_APP, os.path.abspath(os.path.join(CARTELLA_APP, '..'))):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+import pandas as pd  # noqa: E402
 import plotly.offline  # noqa: E402
 
 import dati  # noqa: E402
@@ -41,65 +41,74 @@ from utils.ong_profile import carica_profilo_keywords_ong  # noqa: E402
 
 CARTELLA_EXPORT = os.path.join(dati.CARTELLA_ROOT, 'export')
 
-# Layout della pagina: replica container, schede, pannelli ed expander di Streamlit.
+# Layout della pagina: menu, sezioni, pannelli ed expander come nella dashboard.
 CSS_PAGINA = """
-html{background:#f5f6f4;color-scheme:light}
-body{margin:0;background:#f5f6f4}
-.wrap{max-width:1180px;margin:0 auto;padding:36px max(16px,env(safe-area-inset-left,0px)) 64px;display:flex;flex-direction:column;gap:1rem}
-.stack{display:flex;flex-direction:column;gap:1rem;min-width:0}
-.rd .panel{background:#fff;border:1px solid #dde1de;border-radius:6px;padding:16px;display:flex;flex-direction:column;gap:1rem;min-width:0}
-.rd .cols{display:grid;gap:1.5rem;align-items:start}
+html{background:#fff;color-scheme:light}
+body{margin:0;background:#fff}
+.wrap{padding:0 clamp(16px,3.4vw,64px) 24px}
+.stack{display:flex;flex-direction:column;gap:1.25rem;min-width:0}
+.rd .panel{border-top:1px solid var(--ink);padding:16px 0 20px;display:flex;flex-direction:column;gap:1rem;min-width:0}
+.rd .panel-filtri{background:var(--soft);border:0;border-radius:16px;padding:16px 20px}
+.rd .cols{display:grid;gap:2rem;align-items:start}
 .rd .cols>.stack{min-width:0}
-.rd details.det{background:#fff;border:1px solid #dde1de;border-radius:4px}
-.rd details.det>summary{cursor:pointer;padding:12px 16px;font-size:.9rem;font-weight:500;list-style:none;display:flex;gap:10px;align-items:center}
+.rd details.det{background:#fff;border:1px solid var(--line);border-radius:12px}
+.rd details.det>summary{cursor:pointer;padding:14px 18px;font-weight:500;list-style:none;display:flex;gap:12px;align-items:center}
 .rd details.det>summary::-webkit-details-marker{display:none}
-.rd details.det>summary::before{content:"";width:7px;height:7px;border-right:1.5px solid #5b6670;border-bottom:1.5px solid #5b6670;transform:rotate(-45deg);transition:transform .15s}
+.rd details.det>summary::before{content:"";width:8px;height:8px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .15s}
 .rd details.det[open]>summary::before{transform:rotate(45deg)}
-.rd details.det>.stack{padding:0 16px 16px}
-.rd nav.tabs{display:flex;flex-wrap:wrap;gap:4px 22px;border-bottom:1px solid #dde1de;margin-top:8px}
-.rd nav.tabs button{background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:8px 0;font:500 .88rem var(--f-body);color:var(--ink);cursor:pointer}
-.rd nav.tabs button:hover{color:var(--accent)}
-.rd nav.tabs button[aria-selected="true"]{color:var(--accent);border-bottom-color:var(--accent)}
-.rd nav.tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.rd .scheda{padding-top:22px}
+.rd details.det>.stack{padding:0 18px 18px}
+.rd .barra{position:sticky;top:0;z-index:20;background:#fff;border-bottom:1px solid var(--ink);margin:0 calc(-1*clamp(16px,3.4vw,64px));
+  padding:8px clamp(16px,3.4vw,64px);display:flex;align-items:center;gap:8px 24px}
+.rd .marchio{font-family:var(--f-display);font-weight:700;font-size:1.15rem;color:var(--ink);text-decoration:none;white-space:nowrap}
+.rd .barra nav{display:flex;flex-wrap:wrap;gap:2px;margin-left:auto}
+.rd .barra nav a{color:var(--ink);text-decoration:none;font-size:.95rem;font-weight:500;padding:8px 12px;border-radius:20px}
+.rd .barra nav a:hover{background:var(--accent-soft)}
+.rd .barra nav a[aria-current]{background:var(--ink);color:#fff}
+.rd .apri{display:none;margin-left:auto;min-height:44px;padding:0 18px;border:1.5px solid var(--ink);border-radius:22px;background:#fff;color:var(--ink);font:600 1rem var(--f-body)}
+.rd .scheda{padding-top:8px}
 .rd .scheda[hidden]{display:none}
-.rd .sel{display:flex;flex-direction:column;gap:4px;max-width:420px}
-.rd .sel label{font-size:.82rem;color:var(--muted)}
-.rd .sel select{font:400 .9rem var(--f-body);padding:8px 10px;border:1px solid #dde1de;border-radius:4px;background:#fff;color:var(--ink)}
-.rd .grafo{width:100%;border:0;display:block}
+.rd .elenco{border-top:1px solid var(--ink)}
+.rd .elenco a{display:grid;grid-template-columns:4rem minmax(0,1.1fr) minmax(0,1fr);gap:0 20px;align-items:center;color:var(--ink);text-decoration:none;
+  border-bottom:1px solid var(--line);padding:clamp(10px,1.3vw,20px) 0;transition:background .15s,padding .15s}
+.rd .elenco strong{font-family:var(--f-display);font-size:clamp(1.6rem,3.6vw,3.3rem);line-height:1.05;letter-spacing:-.03em}
+.rd .elenco a:hover,.rd .elenco a:focus-visible{background:var(--accent-soft);padding-left:16px;padding-right:16px}
+.rd .elenco a:hover strong{color:var(--accent)}
+.rd .sel{display:flex;flex-direction:column;gap:6px;max-width:480px}
+.rd .sel label{font-size:.92rem;font-weight:500}
+.rd .sel select{font:400 1rem var(--f-body);min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink)}
 .rd .plotly-graph-div{width:100%!important}
-@media (max-width:820px){.rd .cols{grid-template-columns:minmax(0,1fr)!important}}
+@media (max-width:1100px){
+  .rd .apri{display:block}
+  .rd .barra{flex-wrap:wrap}
+  .rd .barra nav{display:none;width:100%;flex-direction:column;margin:0;padding:8px 0}
+  .rd .barra.aperta nav{display:flex}
+  .rd .barra nav a{font-size:1.15rem;padding:12px 16px}
+}
+@media (max-width:820px){
+  .rd .cols{grid-template-columns:minmax(0,1fr)!important}
+  .rd .elenco a{grid-template-columns:2.2rem minmax(0,1fr);gap:2px 8px}
+  .rd .elenco a>:nth-child(3){grid-column:2}
+}
 """
 
 JS_PAGINA = """
 (function(){
-  var bottoni=document.querySelectorAll('nav.tabs button');
-  function mostra(id){
-    bottoni.forEach(function(b){var on=b.dataset.tab===id;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1;});
-    document.querySelectorAll('.scheda').forEach(function(s){
-      var on=s.id==='tab-'+id; s.hidden=!on;
-      if(on){s.querySelectorAll('iframe[data-srcdoc]').forEach(function(f){if(!f.srcdoc){f.srcdoc=f.dataset.srcdoc;}});}
-    });
-    window.dispatchEvent(new Event('resize'));
-    if(history.replaceState){history.replaceState(null,'','#'+id);}
+  var barra=document.querySelector('.barra'),voci=barra.querySelectorAll('nav a'),apri=barra.querySelector('.apri');
+  function menu(on){barra.classList.toggle('aperta',on);apri.setAttribute('aria-expanded',on);}
+  function mostra(){
+    var h=location.hash.slice(1),id=document.getElementById('tab-'+h)?h:'inizio';
+    voci.forEach(function(a){if(a.hash==='#'+id){a.setAttribute('aria-current','page');}else{a.removeAttribute('aria-current');}});
+    document.querySelectorAll('.scheda').forEach(function(s){s.hidden=s.id!=='tab-'+id;});
+    menu(false);window.scrollTo(0,0);window.dispatchEvent(new Event('resize'));
   }
-  bottoni.forEach(function(b,i){
-    b.addEventListener('click',function(){mostra(b.dataset.tab);});
-    b.addEventListener('keydown',function(e){
-      var d=e.key==='ArrowRight'?1:e.key==='ArrowLeft'?-1:0; if(!d)return;
-      var n=bottoni[(i+d+bottoni.length)%bottoni.length]; n.focus(); mostra(n.dataset.tab);
-    });
-  });
+  apri.addEventListener('click',function(){menu(!barra.classList.contains('aperta'));});
   document.querySelectorAll('select[data-sel]').forEach(function(s){
     s.addEventListener('change',function(){
       document.querySelectorAll('[data-grp="'+s.dataset.sel+'"]').forEach(function(g){g.hidden=g.dataset.opt!==s.value;});
     });
   });
-  window.addEventListener('hashchange',function(){
-    var h=(location.hash||'').slice(1); if(document.getElementById('tab-'+h)){mostra(h);window.scrollTo(0,0);}
-  });
-  var iniziale=(location.hash||'').slice(1);
-  mostra(document.getElementById('tab-'+iniziale)?iniziale:bottoni[0].dataset.tab);
+  window.addEventListener('hashchange',mostra);
+  mostra();
 })();
 """
 
@@ -127,7 +136,8 @@ class Renderer:
         if isinstance(b, V.Pannello):
             testa = tema.panel_head(b.titolo, b.sottotitolo) if b.titolo else ''
             nota = tema.nota(b.nota) if b.nota else ''
-            return f'<div class="rd"><section class="panel">{testa}{self(b.blocchi)}{nota}</section></div>'
+            cls = 'panel panel-filtri' if b.titolo == 'Filtri' else 'panel'
+            return f'<div class="rd"><section class="{cls}">{testa}{self(b.blocchi)}{nota}</section></div>'
         if isinstance(b, V.Colonne):
             pesi = b.pesi or [1] * len(b.colonne)
             griglia = ' '.join(f'minmax(0,{p}fr)' for p in pesi)
@@ -140,11 +150,12 @@ class Renderer:
         if isinstance(b, V.Tabella):
             formati = {b.etichette.get(k, k): v for k, v in b.formati.items()}
             return tema.rd(tema.tabella_dati(b.df.rename(columns=b.etichette), formati))
-        if isinstance(b, V.Grafo):
-            return (f'<iframe class="grafo" title="Grafo delle relazioni" style="height:{b.altezza}px" '
-                    f'data-srcdoc="{html.escape(b.html, quote=True)}"></iframe>')
+        if isinstance(b, V.MappaRadar):
+            return tema.mappa_statica(b.chiave, tema.mappa_radar_js(), 'mappaRadar(radice,dati);',
+                                      b.dati, tema.mappa_radar_css())
         if isinstance(b, V.MappaRicerca):
-            return tema.mappa_ricerca_statica(b.dati)
+            return tema.mappa_statica('ricerca', tema.mappa_ricerca_js(), 'mappaRicerca(radice,dati,null);',
+                                      b.dati, tema.mappa_ricerca_css())
         if isinstance(b, V.Selettore):
             self.n_selettori += 1
             sid = f'sel{self.n_selettori}'
@@ -158,7 +169,7 @@ class Renderer:
         raise TypeError(f'Blocco non gestito: {type(b).__name__}')
 
 
-def costruisci_schede(stamp: str) -> dict[str, list]:
+def costruisci_schede(stamp: str) -> tuple[dict[str, list], pd.DataFrame]:
     """Stesse viste della dashboard, con i valori predefiniti dei filtri."""
     df_master = dati.prepara_master(dati.carica_dati_unificati())
     df_ong = dati.carica_dati_ong()
@@ -201,7 +212,7 @@ def costruisci_schede(stamp: str) -> dict[str, list]:
         }
         G = dati.costruisci_grafo(df_ong, fonti_generaliste, carica_profilo_keywords_ong(),
                                   dati.correzioni_ong_manuali())
-        schede['network'] = [V.testata_network()] + V.vista_network(grafici.html_grafo(G), dati.statistiche_grafo(G))
+        schede['network'] = [V.testata_network()] + V.vista_network(grafici.mappa_rete(G), dati.statistiche_grafo(G))
 
     # 5. Posizionamento (salva=False: l'export non scrive file di stato)
     if df_ong.empty:
@@ -249,10 +260,13 @@ def genera_pagina(cdn: bool = False) -> str:
     schede, df_master = costruisci_schede(stamp)
     r = Renderer()
 
-    nav = ''.join(f'<button type="button" role="tab" data-tab="{sid}" aria-controls="tab-{sid}" '
-                  f'id="btn-{sid}">{tema.esc(nome)}</button>' for sid, nome in tema.SCHEDE)
-    sezioni = ''.join(f'<section class="scheda stack" id="tab-{sid}" role="tabpanel" aria-labelledby="btn-{sid}">'
-                      f'{r(schede[sid])}</section>' for sid, _ in tema.SCHEDE)
+    elenco = ''.join(f'<a href="#{sid}"><span class="stamp">{n:02d}</span><strong>{tema.esc(nome)}</strong>'
+                     f'<span>{tema.esc(descrizione)}</span></a>'
+                     for n, (sid, nome, _, descrizione) in enumerate(tema.SEZIONI[1:], 1))
+    schede['inizio'] = [V.testata_inizio(df_master, stamp), V.Html(f'<nav class="elenco" aria-label="Indice">{elenco}</nav>')]
+    nav = ''.join(f'<a href="#{sid}">{tema.esc(nome)}</a>' for sid, nome, _, _ in tema.SEZIONI)
+    sezioni = ''.join(f'<section class="scheda stack" id="tab-{sid}" aria-label="{tema.esc(nome)}">{r(schede[sid])}</section>'
+                      for sid, nome, _, _ in tema.SEZIONI)
     if cdn:
         plotly_js = f'<script src="https://cdn.plot.ly/plotly-{plotly.offline.get_plotlyjs_version()}.min.js" charset="utf-8"></script>'
     else:
@@ -267,14 +281,15 @@ def genera_pagina(cdn: bool = False) -> str:
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="{tema.GOOGLE_FONTS}">
-<style>{tema.CSS_COMPONENTI}{CSS_PAGINA}</style>
+<style>{tema.css_componenti()}{CSS_PAGINA}</style>
 {plotly_js}
 </head>
 <body>
 <div class="wrap rd">
-{V.masthead(df_master, stamp).html}
-<nav class="tabs" role="tablist" aria-label="Schede">{nav}</nav>
-{sezioni}
+<header class="barra"><a class="marchio" href="#inizio">{tema.esc(tema.TITOLO)}</a>
+<button type="button" class="apri" aria-expanded="false">Menu</button><nav aria-label="Sezioni">{nav}</nav></header>
+<main>{sezioni}</main>
+{tema.piede(stamp)}
 </div>
 <script>{JS_PAGINA}</script>
 </body>

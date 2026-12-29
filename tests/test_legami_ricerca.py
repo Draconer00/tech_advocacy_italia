@@ -68,6 +68,7 @@ def test_tabella_senza_i_rimossi_e_mappa_statica_sicura():
     mappa = blocchi[1].blocchi[0]
     tabella = blocchi[2].blocchi[0].df
     assert tabella["ONG"].tolist() == [HERMES] and tabella["Motivo"].tolist() == ["Scelta da noi"]
-    html = tema.mappa_ricerca_statica(mappa.dati)
+    html = tema.mappa_statica('ricerca', tema.mappa_ricerca_js(), 'mappaRicerca(radice,dati,null);', mappa.dati,
+                              tema.mappa_ricerca_css())
     assert html.count("</script>") == 1
     json.dumps(mappa.dati)

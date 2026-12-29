@@ -1,47 +1,47 @@
 :host{display:block}
-.mappa{--ink:#17212b;--muted:#5b6670;--line:#dde1de;--accent:#1d5a7a;--soft:#dce9f0;--ok:#2f6f3e;--ok-soft:#e0efe3;--alarm:#b3261e;
-  font:400 13px/1.4 "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink)}
+.mappa{--ink:#0c1c2e;--muted:#4d5c6c;--line:#d9e0e8;--accent:#1f4fd8;--soft:#e7edfd;--ok:#1a7040;--ok-soft:#e2f3e9;--alarm:#b42318;
+  font:400 14px/1.4 "IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink)}
 .mappa *{box-sizing:border-box}
 .mappa button,.mappa select{font:inherit;color:inherit}
-.barra{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:0 0 10px;color:var(--muted);font-size:12px}
+.barra{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:0 0 10px;color:var(--muted);font-size:14px}
 .barra svg{vertical-align:middle;margin-right:6px}
-.scorri{overflow-x:auto;border:1px solid var(--line);border-radius:6px;background:#fafafa}
+.scorri{overflow-x:auto;border:1px solid var(--line);border-radius:16px;background:#f3f6fb}
 .tela{position:relative;min-width:720px}
 .tela>svg{position:absolute;inset:0;pointer-events:none}
 .testa{position:absolute;top:14px;font-size:12px;font-weight:600;color:var(--muted)}
 .nodo{position:absolute;display:flex;align-items:center;gap:10px;background:#fff;border:1.5px solid var(--accent);border-radius:10px;
   padding:2px 14px 2px 10px;text-align:left;cursor:pointer;transition:opacity .12s}
 .nodo:hover,.nodo:focus-visible,.nodo.scelto{outline:2px dashed var(--accent);outline-offset:2px}
-.nodo.libero{border-color:#c3cac6;color:var(--muted)}
+.nodo.libero{border-color:#c3cdd8;color:var(--muted)}
 .nodo.bersaglio{outline:2px solid var(--ok);outline-offset:2px;background:var(--ok-soft)}
 .icona{flex:none;width:24px;height:24px;border-radius:50%;background:var(--accent);display:grid;place-items:center}
-.libero .icona{background:#9aa3ab}
+.libero .icona{background:#8795a5}
 .icona svg{width:14px;height:14px;fill:#fff}
 .nome{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-weight:500;line-height:1.3}
-.sotto{display:block;color:var(--muted);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sotto{display:block;color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .corpo{min-width:0;flex:1}
 .porta{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;display:grid;place-items:center;border-radius:50%;touch-action:none}
-.porta::after{content:"";width:9px;height:9px;border-radius:50%;background:#4d5964;border:1.5px solid var(--ink)}
+.porta::after{content:"";width:9px;height:9px;border-radius:50%;background:#4d5c6c;border:1.5px solid var(--ink)}
 .attiva .porta{cursor:crosshair}.attiva .porta:hover::after{background:var(--accent);transform:scale(1.4)}
-.etichetta{position:absolute;transform:translateY(-50%);height:20px;padding:0 7px;border-radius:5px;border:1px solid #7b8d9b;background:#fff;
+.etichetta{position:absolute;transform:translateY(-50%);height:20px;padding:0 7px;border-radius:5px;border:1px solid #74859a;background:#fff;
   font-size:11.5px;line-height:18px;white-space:nowrap;cursor:pointer;transition:opacity .12s}
 .mappa .etichetta.ok{border-color:var(--ok);color:var(--ok);background:var(--ok-soft)}
 .etichetta:hover,.etichetta:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 path{fill:none;stroke:var(--ink);stroke-width:1.6;transition:opacity .12s}
 path.prop{stroke-dasharray:6 4}path.ok{stroke:var(--ok);stroke-width:2.2}path.tiro{stroke:var(--accent);stroke-width:2.2}
 .spento{opacity:.13}
-.mappa .etichetta.spento{opacity:1;background:#fafafa;color:#d3d7da;border-color:#e6e9e7}
-.scheda{position:absolute;z-index:5;width:390px;max-height:480px;overflow:auto;background:#fff;border:1px solid var(--accent);border-radius:8px;
-  box-shadow:0 8px 28px rgba(23,33,43,.18);padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.mappa .etichetta.spento{opacity:1;background:#f3f6fb;color:#cbd3dc;border-color:#e3e8ef}
+.scheda{position:absolute;z-index:5;width:390px;max-height:480px;overflow:auto;background:#fff;border:1px solid var(--ink);border-radius:14px;
+  padding:14px 16px;display:flex;flex-direction:column;gap:10px}
 .scheda>*{flex:none}.scheda .sotto{white-space:normal}
-.scheda h4{margin:0;padding-right:24px;font:600 15px/1.3 "Source Serif 4",Georgia,serif}
+.scheda h4{margin:0;padding-right:24px;font:700 18px/1.25 "Bricolage Grotesque","IBM Plex Sans",sans-serif}
 .scheda a{color:var(--accent)}.scheda h4 a{color:var(--ink)}
 .scheda summary{cursor:pointer;color:var(--accent)}
 .scheda .chiudi{position:absolute;top:8px;right:8px;width:28px;height:28px;border:0;background:none;font-size:18px;cursor:pointer;color:var(--muted)}
-.legame{border-left:3px solid #7b8d9b;padding:2px 0 2px 10px;display:flex;flex-direction:column;gap:6px}
+.legame{border-left:3px solid #74859a;padding:2px 0 2px 10px;display:flex;flex-direction:column;gap:6px}
 .legame.ok{border-color:var(--ok)}.legame.no{border-color:var(--line);color:var(--muted)}
 .comandi{display:flex;flex-wrap:wrap;gap:6px}
-.comandi button,.comandi select{height:30px;border:1px solid var(--line);border-radius:4px;background:#fff;padding:0 10px;cursor:pointer;max-width:100%}
+.comandi button,.comandi select{height:38px;border:1px solid var(--line);border-radius:19px;background:#fff;padding:0 10px;cursor:pointer;max-width:100%}
 .comandi button:hover,.comandi select:hover{border-color:var(--accent)}
 .comandi .primo{background:var(--accent);border-color:var(--accent);color:#fff}
 .comandi .via{color:var(--alarm)}

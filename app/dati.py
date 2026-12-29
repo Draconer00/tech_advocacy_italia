@@ -729,10 +729,10 @@ def correzioni_ong_manuali() -> dict:
 
 
 GRUPPI_GRAFO = {
-    'ONG': ('#5a4a8a', 'ONG'),
-    'Tema': ('#1d5a7a', 'Temi / argomenti'),
-    'Notizia': ('#2f6f5b', 'Notizie pubblicate dalle ONG'),
-    'NotiziaGenerale': ('#9aa3ab', 'Notizie da altre fonti (per overlap di parole chiave)'),
+    'ONG': ('#1f4fd8', 'ONG'),
+    'Tema': ('#0c1c2e', 'Temi'),
+    'Notizia': ('#2a9d8f', 'Notizie pubblicate dalle ONG'),
+    'NotiziaGenerale': ('#d08a1d', 'Notizie da altre fonti'),
 }
 
 
@@ -746,17 +746,14 @@ def costruisci_grafo(df_ong: pd.DataFrame, fonti_generaliste: dict[str, pd.DataF
     from nlp.entity_linking import link_ong
 
     G = nx.Graph()
-    c_ong, c_tema, c_notizia, c_generale = (GRUPPI_GRAFO[k][0] for k in
-                                             ('ONG', 'Tema', 'Notizia', 'NotiziaGenerale'))
     tema_keywords: dict = {}
     for nome_ong, dati_ong in PROFILI_ONG.items():
-        G.add_node(nome_ong, color=c_ong, size=25, group='ONG',
-                   title=f"{nome_ong}\n{dati_ong['descrizione'][:120]}...")
+        G.add_node(nome_ong, group='ONG', testo=dati_ong['descrizione'])
         for tema in dati_ong.get('focus', []):
             tn = _normalizza_tema(tema)
             if tn not in G:
-                G.add_node(tn, color=c_tema, size=15, group='Tema')
-            G.add_edge(nome_ong, tn, value=1, title="Focus principale")
+                G.add_node(tn, group='Tema')
+            G.add_edge(nome_ong, tn)
             tema_keywords.setdefault(tn, set())
             tema_keywords[tn] |= _parole_significative(tema) | _parole_significative(tn)
 
@@ -769,7 +766,7 @@ def costruisci_grafo(df_ong: pd.DataFrame, fonti_generaliste: dict[str, pd.DataF
                                               format='mixed', utc=True).dt.date
     df['livello_allarme'] = pd.to_numeric(df['livello_allarme'], errors='coerce').fillna(1)
     for _, n in df[(df['data_pubblicazione'] >= soglia) | (df['livello_allarme'] >= SOGLIA_IMPORTANTE)].iterrows():
-        titolo = str(n['titolo'])[:50] + "..."
+        titolo = str(n['titolo'])
         ancora = correzioni.get(str(n['titolo']).strip())
         ancora = ancora if ancora in G else None
         if ancora is None:
@@ -780,8 +777,11 @@ def costruisci_grafo(df_ong: pd.DataFrame, fonti_generaliste: dict[str, pd.DataF
             cand, _ = link_ong(testo, profili_arricchiti, return_score=True)
             ancora = cand if cand in G else None
         if ancora is not None:
-            G.add_node(titolo, color=c_notizia, size=8, group='Notizia', shape='diamond')
-            G.add_edge(ancora, titolo, value=0.5, title=f"Pubblicato da {ancora}")
+            chiave = f'notizia:{titolo}'
+            if chiave not in G:
+                G.add_node(chiave, group='Notizia', titolo=titolo, url=str(n.get('url', '')),
+                           data=n['data_pubblicazione'], fonte=str(n.get('nome_organizzazione', '')))
+                G.add_edge(ancora, chiave)
 
     for etichetta, df_f in fonti_generaliste.items():
         if df_f.empty or 'titolo' not in df_f.columns:
@@ -804,12 +804,11 @@ def costruisci_grafo(df_ong: pd.DataFrame, fonti_generaliste: dict[str, pd.DataF
                     migliore, punteggio = tn, s
             if migliore is None or punteggio < 1:
                 continue
-            nodo = titolo_raw[:50] + "..."
-            if nodo not in G:
-                G.add_node(nodo, color=c_generale, size=8, group='NotiziaGenerale', shape='diamond',
-                           title=f"{etichetta}\n{titolo_raw}")
-            G.add_edge(migliore, nodo, value=0.5, color=c_generale,
-                       title=f"{etichetta} · overlap={punteggio} parole")
+            chiave = f'generale:{titolo_raw}'
+            if chiave not in G:
+                G.add_node(chiave, group='NotiziaGenerale', titolo=titolo_raw, url=str(n.get('url', '')),
+                           data=n['data_pubblicazione'], fonte=etichetta)
+                G.add_edge(migliore, chiave)
     return G
 
 

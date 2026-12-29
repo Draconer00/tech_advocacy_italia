@@ -99,7 +99,7 @@ function mappaRicerca(radice, dati, invia) {
 
     const svg = document.createElementNS(SVG, 'svg');
     svg.setAttribute('width', W); svg.setAttribute('height', H);
-    svg.innerHTML = '<defs>' + [['f', '#17212b'], ['fok', '#2f6f3e']].map(([id, c]) =>
+    svg.innerHTML = '<defs>' + [['f', '#0c1c2e'], ['fok', '#1a7040']].map(([id, c]) =>
       `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10L3 5Z" style="fill:${c};stroke:none"/></marker>`).join('') + '</defs>';
     tela.append(svg);
     const t1 = crea('div', 'testa', 'ONG monitorate'), t2 = crea('div', 'testa', 'Articoli più rilevanti');

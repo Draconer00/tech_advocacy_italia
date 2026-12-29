@@ -2,18 +2,18 @@
 # vista Streamlit e l'export HTML statico (app/export_html.py) coincidono.
 [theme]
 base = "light"
-primaryColor = "#1d5a7a"
-backgroundColor = "#f5f6f4"
-secondaryBackgroundColor = "#eceeec"
-textColor = "#17212b"
-linkColor = "#1d5a7a"
-borderColor = "#dde1de"
+primaryColor = "#1f4fd8"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f3f6fb"
+textColor = "#0c1c2e"
+linkColor = "#1f4fd8"
+borderColor = "#d9e0e8"
 showWidgetBorder = true
-baseRadius = "4px"
+baseRadius = "10px"
 font = "IBM Plex Sans:https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap, system-ui, sans-serif"
-headingFont = "Source Serif 4:https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,500;8..60,650&display=swap, Georgia, serif"
+headingFont = "Bricolage Grotesque:https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..700&display=swap, system-ui, sans-serif"
 codeFont = "IBM Plex Mono:https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap, Consolas, monospace"
-dataframeHeaderBackgroundColor = "#f5f6f4"
+dataframeHeaderBackgroundColor = "#f3f6fb"
 chartCategoricalColors = ["#2f78b5", "#e07034", "#1f9e78", "#d99a0b", "#d0679a", "#3a8a2e", "#6a58c9", "#cf4a46"]
 
 [client]
