@@ -130,6 +130,8 @@ Opens the site at `http://localhost:8501`. Each section has its own address, for
 
 After editing the map files (`app/mappa_*.js`) restart the dashboard: they are read only at startup.
 
+**Search equivalents**: the "Cerca" page also looks for the terms in `data/utils/equivalenti.csv`. One group per row, terms separated by `|` (for example `chat control|CSAM|CSAR`); a term can be in one group only. Changes apply at the next search, without restarting. Add only terms that mean the same thing: `tests/test_cerca.py` checks the format.
+
 ---
 
 ## Step 4 — Topic Discovery (offline, periodic)

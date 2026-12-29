@@ -51,6 +51,7 @@ LEDE = ('Privacy, intelligenza artificiale e diritti digitali in Italia e in Eur
 # (id, etichetta, indirizzo, descrizione per la homepage)
 SEZIONI = [
     ('inizio', 'Home', '', ''),
+    ('cerca', 'Cerca', 'cerca', 'Una parola o una frase in tutto lo storico delle notizie'),
     ('home', 'Panoramica', 'panoramica', 'Le notizie rilevanti da tutte le fonti, con il punteggio di urgenza'),
     ('ong', 'Campagne ONG', 'campagne-ong', 'Cosa pubblicano le organizzazioni monitorate'),
     ('ricerca', 'Ricerca e ONG', 'ricerca', 'Gli studi recenti e le ONG a cui potrebbero servire'),
@@ -272,11 +273,13 @@ def _data_it(valore) -> str:
 def doc_card(r: dict, estratto: int = 0) -> str:
     """Scheda di un documento. `r` usa le colonne della vista unificata
     (dati.carica_dati_unificati): canale, sottofonte, data, titolo, url, temi,
-    ambito_geografico, livello_allarme, allarme_motivo, entita, titolo_originale."""
+    ambito_geografico, livello_allarme, allarme_motivo, entita, titolo_originale.
+    La ricerca (app/cerca.py) aggiunge titolo_html, originale_html ed estratto_html,
+    già sicuri e con le parole trovate evidenziate."""
     livello = pd.to_numeric(r.get('livello_allarme'), errors='coerce')
     alto = livello >= SOGLIA_IMPORTANTE
     sorgente = ' · '.join(x for x in [esc(r.get('canale')), esc(r.get('sottofonte'))] if x)
-    titolo = esc(r.get('titolo')) or '(senza titolo)'
+    titolo = r.get('titolo_html') or esc(r.get('titolo')) or '(senza titolo)'
     url = str(r.get('url') or '').strip()
     h4 = (f'<a href="{esc(url)}" target="_blank" rel="noopener">{titolo}</a>'
           if url.lower().startswith('http') else titolo)
@@ -301,14 +304,14 @@ def doc_card(r: dict, estratto: int = 0) -> str:
     if entita:
         ents = '<div class="ents">' + ''.join(
             f'<span class="ent" title="{esc(cat)}">{esc(nome)}</span>' for nome, cat in entita[:4]) + '</div>'
-    txt = ''
+    txt = f'<p class="doc-txt">{r["estratto_html"]}</p>' if r.get('estratto_html') else ''
     if estratto:
         testo = str(r.get('testo') or '').strip()
         if testo:
             txt = f'<p class="doc-txt">{esc(testo[:estratto])}{"…" if len(testo) > estratto else ""}</p>'
     piede = ''
     if originale and originale != str(r.get('titolo')):
-        piede = f'Titolo originale: {esc(originale)}'
+        piede = f'Titolo originale: {r.get("originale_html") or esc(originale)}'
     return (f'<article class="doc{" doc-alto" if alto else ""}"><div class="doc-top">'
             f'<span class="doc-src">{sorgente}</span><time>{_data_it(r.get("data"))}</time></div>'
             f'<h4>{h4}</h4>{txt}<div class="doc-tags">{chips}{pills}</div>{ents}'

@@ -7,7 +7,7 @@
 /* barra in alto */
 header[data-testid="stHeader"]{background:#fff;border-bottom:1px solid #0c1c2e;height:3.9rem}
 [data-testid="stTopNavLink"] span,[data-testid="stTopNavLink"] p{font-size:.95rem!important;font-weight:500}
-[data-testid="stTopNavLink"]{border-radius:999px!important;padding:.35rem .7rem!important}
+[data-testid="stTopNavLink"]{border-radius:999px!important;padding:.35rem .6rem!important}
 [data-testid="stTopNavSection"]>span:first-child{font-size:0}
 [data-testid="stTopNavSection"]>span:first-child::after{content:"Altro";font-size:.95rem;font-weight:500}
 [data-testid="stTopNavLink"][aria-current="page"]{background:#0c1c2e!important}
@@ -17,6 +17,7 @@ header[data-testid="stHeader"]{background:#fff;border-bottom:1px solid #0c1c2e;h
 [class*="st-key-pannello_"]{border:0!important;border-top:1px solid #0c1c2e!important;border-radius:0!important;padding:16px 0 20px!important}
 [class*="st-key-filtri_"]{background:#f3f6fb;border:0!important;border-radius:16px!important;padding:16px 20px 18px!important}
 [class*="st-key-filtri_"] [data-baseweb="select"]>div,[class*="st-key-filtri_"] [data-baseweb="input"],[class*="st-key-filtri_"] [data-baseweb="base-input"]{background:#fff}
+[class*="st-key-filtri_"] [data-baseweb="tag"],[class*="st-key-filtri_"] [data-baseweb="tag"] span{max-width:100%!important}
 span[data-baseweb="tag"]{background:#e7edfd!important;color:#173da8!important}
 span[data-baseweb="tag"] svg{fill:#173da8}
 .stMultiSelect [data-baseweb="select"]>div{max-height:6.5rem;overflow-y:auto}

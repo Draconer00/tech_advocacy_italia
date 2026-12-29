@@ -64,7 +64,27 @@ Changes: the NGO point counts only if the item has a specific theme; events, ope
 
 **The gain seen on the tuning labels is not confirmed on held-out items**: there are fewer false alarms, but two relevant items are lost, and themes are unchanged. With 22 shown items the uncertainty is very wide (weighted precision 0.52, 95% interval 0.08–0.87). Items marked ≥ 3 in the whole corpus drop from 662 to 518. On the old theme gold set F1 is stable (0.75 → 0.74).
 
-Word rules seem close to their limit: relevance often depends on meaning (a veto, a patent proposal) and not on a listed word. The next step to test is a simple model trained on the labels, compared with the rules on new items.
+Word rules seem close to their limit: relevance often depends on meaning (a veto, a patent proposal) and not on a listed word. A small trained model does not do better either, see below.
+
+### Small model tried and not adopted (2026-12-29)
+
+Logistic regression, SVM and random forest on the 140 shown items with a label (52 relevant). Inputs: the signals of `nlp/allarme.py` with source and themes, the MiniLM embedding of title and first 400 characters, or both. AUC: 0.5 is chance, 1 is perfect. Precision is compared at the same number of flagged items.
+
+| Test | Rules | Logistic on signals | Logistic on text |
+|---|---|---|---|
+| Learn from sheets 1–2, test on sheet 3, signals and rules as they were before sheet 3 | 0.72, 12 of 22 | 0.72, 12 of 22 | 0.54, 8 of 22 |
+| Learn from everything but the held-out items, test on those 22 | 0.62, 4 of 8 | 0.74, 4 of 8 | — |
+| Cross-validation on all labels (favours the rules, tuned on most of them) | 0.82, 39 of 59 | 0.77, 34 of 59 | 0.57, 26 of 59 |
+
+- **Same quality as the rules, less transparent**, so the rules stay. The 0.12 gap on 22 items is within chance (95% interval −0.01 to 0.29).
+- **Text embeddings carry almost no information about urgency**: they encode the topic, not the importance. Random forest and SVM are worse than logistic regression.
+- **Themes**: a classifier on embeddings scores F1 0.37 on sheet 3 against 0.40 for the rules of the time.
+- **More labels help slowly**: AUC on unseen items goes from 0.67 with 30 labels to 0.77 with 112, still rising.
+- To check on the next sheet: the point for "Riforma o nuova legge" has no measurable effect (4 relevant of 12), while tech press and blogs are relevant less often (8 of 39).
+
+**More text and other data tried on the same day, no measurable gain.** 40% of shown items only have the feed excerpt (under 400 characters). Full articles fetched for 54 of the 64 short labeled items move the rules from 39 of 59 to 40 of 60; reading 1,500 or 3,000 characters finds up to 3 more relevant items with 5 more false alarms. Adding to the logistic regression the number of other sources covering the same story, the source, the area, the age, the source tier or the number of names leaves AUC at 0.75–0.76 (0.76 without).
+
+Worth retrying at about 300 labels. A language model that reads the meaning is the untested alternative.
 
 ---
 

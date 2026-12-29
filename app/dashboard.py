@@ -1,7 +1,7 @@
 """
 Dashboard Streamlit del Radar Diritti Digitali.
 
-Aggrega i dati NLP-processati e li presenta come un sito: una homepage e nove
+Aggrega i dati NLP-processati e li presenta come un sito: una homepage e dieci
 sezioni (tema.SEZIONI), ognuna con il suo indirizzo e raggiungibile dal menu in alto.
 Viene calcolata solo la sezione aperta.
 
@@ -23,6 +23,7 @@ for _p in (CARTELLA_APP, os.path.abspath(os.path.join(CARTELLA_APP, '..'))):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+import cerca  # noqa: E402
 import dati  # noqa: E402
 from nlp.allarme import SOGLIA_RILEVANTE  # noqa: E402
 import grafici  # noqa: E402
@@ -70,6 +71,14 @@ def grafo_network(df_ong: pd.DataFrame, profilo: dict, correzioni: dict) -> tupl
 def posizioni_ong(df_ong: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     # salva=True: aggiorna ong_posizioni_permanenti.csv quando cambiano i documenti
     return dati.prepara_posizionamento(df_ong, salva=True)
+
+
+@st.cache_data
+def indici_ricerca() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Notizie visibili e documenti scartati, pronti per app/cerca.py."""
+    scarti = carica_scarti().rename(columns={'data_pubblicazione': 'data'})
+    scarti['data'] = pd.to_datetime(scarti['data'], errors='coerce', format='mixed', utc=True).dt.date
+    return cerca.prepara(dati.prepara_master(carica_dati_unificati())), cerca.prepara(scarti)
 
 
 def ricarica(messaggio: str):
@@ -200,6 +209,12 @@ stamp = f"Dati al {aggiornamento:%d/%m/%Y %H:%M}" if aggiornamento else "Dati no
 # ==========================================
 def pagina_inizio():
     rendi([V.testata_inizio(df_master, stamp)])
+    with st.form("cerca_inizio", border=False):
+        c1, c2 = st.columns([5, 1], vertical_alignment="bottom")
+        domanda = c1.text_input("Cerca nelle notizie", placeholder="Per esempio: riconoscimento facciale")
+        if c2.form_submit_button("Cerca", type="primary", width='stretch') and domanda.strip():
+            st.session_state['f_cerca_testo'] = domanda
+            st.switch_page(PAGINE['cerca'])
     with st.container(key="pulsanti", horizontal=True):
         st.page_link(PAGINE['home'], label="Leggi le notizie")
         st.page_link(PAGINE['network'], label="Esplora la rete")
@@ -209,6 +224,78 @@ def pagina_inizio():
                 st.markdown(tema.rd(f'<span class="stamp">{n:02d}</span>'), unsafe_allow_html=True)
                 st.page_link(PAGINE[sid], label=nome)
                 st.markdown(tema.rd(tema.esc(descrizione)), unsafe_allow_html=True)
+
+
+# ==========================================
+# CERCA NELLE NOTIZIE
+# ==========================================
+RISULTATI_PER_VOLTA = 20
+
+
+def _filtri_dall_indirizzo(opzioni: dict[str, list]) -> None:
+    """Alla prima apertura riprende la ricerca salvata nell'indirizzo; i valori non validi sono ignorati."""
+    if st.session_state.get('cerca_letta'):
+        return
+    st.session_state['cerca_letta'] = True
+    q = st.query_params
+    if 'q' in q:
+        st.session_state['f_cerca_testo'] = q['q']
+    for nome in ('tema', 'tipo', 'area'):
+        if scelti := [v for v in q.get_all(nome) if v in opzioni[nome]]:
+            st.session_state[f'f_cerca_{nome}'] = scelti
+    if giorni := [x for x in dati.INTERVALLI_HOME if str(x[1]) == q.get('giorni')]:
+        st.session_state['f_cerca_periodo'] = giorni[0]
+    st.session_state['cerca_senza'] = q.get_all('senza')
+
+
+def pagina_cerca():
+    notizie, scarti = indici_ricerca()
+    opzioni = {'tema': sorted({t for x in notizie['temi'] for t in x.split('|') if t}),
+               'tipo': sorted(notizie['categoria'].dropna().unique()),
+               'area': sorted(notizie['ambito_geografico'].dropna().unique())}
+    _filtri_dall_indirizzo(opzioni)
+
+    rendi([V.testata_cerca()])
+    with filtri_pannello():
+        domanda = st.text_input("Parole da cercare", placeholder="Per esempio: riconoscimento facciale",
+                                key=filtro('cerca_testo'))
+        concetti = cerca.analizza(domanda, cerca.carica_equivalenti())
+        equivalenti = list(dict.fromkeys(e for c in concetti for e in c.equivalenti))
+        esclusi = []
+        if equivalenti:
+            senza = st.session_state.pop('cerca_senza', [])
+            tenuti = st.multiselect(
+                "Cerco anche (togli ciò che non ti serve)", equivalenti, placeholder="Solo le parole scritte",
+                key=filtro('cerca_eq_' + '|'.join(equivalenti), [e for e in equivalenti if e not in senza]))
+            esclusi = [e for e in equivalenti if e not in tenuti]
+        c1, c2, c3, c4 = st.columns(4)
+        temi = c1.multiselect("Tema", opzioni['tema'], placeholder="Tutti", key=filtro('cerca_tema'))
+        tipi = c2.multiselect("Tipo di fonte", opzioni['tipo'], placeholder="Tutti", key=filtro('cerca_tipo'))
+        aree = c3.multiselect("Area geografica", opzioni['area'], placeholder="Tutte", key=filtro('cerca_area'))
+        periodo = c4.selectbox("Periodo", dati.INTERVALLI_HOME, format_func=lambda x: x[0],
+                               key=filtro('cerca_periodo', dati.INTERVALLI_HOME[-1]))
+
+    ricerca = {'q': domanda.strip(), 'tema': temi, 'tipo': tipi, 'area': aree, 'senza': esclusi,
+               'giorni': '' if periodo == dati.INTERVALLI_HOME[-1] else str(periodo[1])}
+    st.query_params.from_dict({k: v for k, v in ricerca.items() if v})
+    if not concetti:
+        st.info("Scrivi una parola o una frase. La ricerca resta nell'indirizzo della pagina: puoi salvarla o inviarla.")
+        return
+
+    concetti = cerca.senza_equivalenti(concetti, esclusi)
+    scelte = dati.filtra_master(notizie, periodo[1], tipi or None, None, aree or None)
+    if temi:
+        scelte = scelte[scelte['temi'].map(lambda t: bool(set(t.split('|')) & set(temi)))]
+    trovate = cerca.cerca(scelte, concetti)
+    # Una ricerca nuova riparte dai primi risultati.
+    if st.session_state.get('cerca_ultima') != ricerca:
+        st.session_state.update(cerca_ultima=ricerca, cerca_n=RISULTATI_PER_VOLTA)
+    n = st.session_state['cerca_n']
+    senza_filtri = len(cerca.cerca(notizie, concetti)) if trovate.empty and len(scelte) < len(notizie) else 0
+    rendi(V.vista_cerca(trovate, n, cerca.cerca(scarti, concetti), senza_filtri))
+    if len(trovate) > n and st.button(f"Mostra altre {min(RISULTATI_PER_VOLTA, len(trovate) - n)}"):
+        st.session_state['cerca_n'] = n + RISULTATI_PER_VOLTA
+        st.rerun()
 
 
 # ==========================================

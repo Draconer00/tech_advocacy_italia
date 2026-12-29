@@ -107,6 +107,37 @@ def testata_inizio(df_master: pd.DataFrame, stamp: str) -> Html:
     return Html(tema.rd(tema.hero('Radar Diritti', 'Digitali', tema.LEDE, stamp) + tema.kpi_row(kpis)))
 
 
+# --- CERCA (solo dashboard) ------------------------------------------------------
+def testata_cerca() -> Html:
+    return Html(tema.rd(tema.sec_head(
+        'Cerca nelle notizie',
+        'Cerca nel titolo e nel testo di tutte le notizie, di qualsiasi data e urgenza. Più parole devono esserci '
+        'tutte; tra virgolette vale la frase esatta.')))
+
+
+def vista_cerca(trovate: pd.DataFrame, mostrate: int, scartate: pd.DataFrame, senza_filtri: int = 0) -> list:
+    nel_titolo = int(trovate['nel_titolo'].sum())
+    if trovate.empty:
+        consiglio = (f'Togliendo i filtri ne trovi {fmt_int(senza_filtri)}.' if senza_filtri
+                     else 'Prova con meno parole o con il termine inglese.')
+        blocchi = [Html(tema.rd(tema.callout(f'Nessuna notizia trovata. {consiglio}')))]
+    else:
+        conta = '1 notizia trovata' if len(trovate) == 1 else f'{fmt_int(len(trovate))} notizie trovate'
+        blocchi = [Html(tema.rd(
+            tema.sottotitolo(conta)
+            + tema.nota((f'{fmt_int(nel_titolo)} con le parole nel titolo, mostrate per prime. ' if nel_titolo else '')
+                        + 'Ordine: dalla più recente.')
+            + tema.doc_cards(trovate, mostrate)))]
+    if not scartate.empty:
+        blocchi.append(Dettagli(f'Tra i documenti scartati ({fmt_int(len(scartate))})', [
+            Html(tema.rd(tema.nota('Il radar li ha esclusi. Qui si cerca solo nel titolo.'))),
+            Tabella(scartate[['data', 'fonte', 'titolo', 'motivo_scarto', 'url']],
+                    formati={'data': 'data', 'url': 'link'},
+                    etichette={'data': 'Data', 'fonte': 'Fonte', 'titolo': 'Titolo', 'motivo_scarto': 'Motivo',
+                               'url': 'Link'})]))
+    return blocchi
+
+
 # --- 1. PANORAMICA -------------------------------------------------------------
 def testata_home() -> Html:
     return Html(tema.rd(tema.sec_head(

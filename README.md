@@ -46,6 +46,7 @@ tech_advocacy_italia/
 ├── app/
 │   ├── dashboard.py           ← Streamlit site: home page, top menu, 9 sections, operator tools
 │   ├── export_html.py         ← static HTML export of the dashboard (for beta testers)
+│   ├── cerca.py               ← word search over the news (rules, equivalents, highlighted excerpts)
 │   ├── viste.py               ← section content as target-neutral blocks, shared by dashboard and export
 │   ├── mappa_ricerca.js/.css  ← interactive NGO–paper map, shared by dashboard (editable) and export (read-only)
 │   ├── mappa_radar.js/.css    ← Network and Posizionamento maps (canvas), shared by dashboard and export
@@ -58,7 +59,7 @@ tech_advocacy_italia/
 ├── data/
 │   ├── raw/                   ← Append-only raw CSV files (git-ignored)
 │   ├── processed/             ← NLP-enriched CSV + SQLite database (git-ignored)
-│   └── utils/                 ← config (tracked): nlp_blacklist.csv, feeds.csv (RSS registry), temi.csv (theme registry),
+│   └── utils/                 ← config (tracked): nlp_blacklist.csv, feeds.csv (RSS registry), temi.csv (theme registry), equivalenti.csv (search equivalents),
 │                                 temi_gold_worksheet.csv + GOLD_ISTRUZIONI.md (theme gold set and labeling guide),
 │                                 etichette_2026-12*.csv (188 news items rated by hand: urgency and themes)
 │
@@ -165,6 +166,7 @@ The dashboard works as a website: a home page, a menu at the top (full screen on
 
 | Section | Description |
 |-----|-------------|
+| Cerca | Word search over title and text of **all** visible news, whatever their date or urgency. All words must be present; quotes mean the exact phrase. Equivalent terms ("riconoscimento facciale" → "facial recognition") come from `data/utils/equivalenti.csv`, are always shown and can be removed. Every result shows the matching words highlighted; matching discarded documents are listed apart (title only). The search is kept in the page address, so it can be saved or shared. Dashboard only, not in the HTML export |
 | Panoramica | Rolling overview across **all** processed sources with urgency-coded document feed, correction interface, filters by source category (see below), source, geography, urgency and time window, and a per-source raw-feed preview (titles from `data/raw/*_sample.csv`, shown even for sources not yet processed by the NLP pipeline) |
 | Campagne ONG | Aggregated feed from all monitored civil society organisations, plus a form to manually add NGO documents (statements, testimony) that aren't published via RSS |
 | Ricerca e ONG | **Our proposal** for bringing research to the work of the NGOs. An interactive map links the monitored NGOs to the most relevant papers (12 by default); a table below lists all the other links. The radar proposes a link when the full text **names** the NGO (OpenAlex search, sentence not verified) or the paper is **similar** to one of its documents (a shared specific theme and embedding similarity ≥ 0.65); papers with both come first. Each link can be confirmed, removed, moved to another NGO or drawn by hand; decisions are appended to `data/utils/legami_ricerca.csv` together with what the radar had proposed |

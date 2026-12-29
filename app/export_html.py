@@ -252,6 +252,10 @@ def costruisci_schede(stamp: str) -> tuple[dict[str, list], pd.DataFrame]:
     return schede, df_master
 
 
+# La ricerca ha bisogno della dashboard: nella fotografia statica non c'è.
+SEZIONI = [s for s in tema.SEZIONI if s[0] != 'cerca']
+
+
 def genera_pagina(cdn: bool = False) -> str:
     ora = datetime.now()
     agg = dati.data_aggiornamento()
@@ -262,11 +266,11 @@ def genera_pagina(cdn: bool = False) -> str:
 
     elenco = ''.join(f'<a href="#{sid}"><span class="stamp">{n:02d}</span><strong>{tema.esc(nome)}</strong>'
                      f'<span>{tema.esc(descrizione)}</span></a>'
-                     for n, (sid, nome, _, descrizione) in enumerate(tema.SEZIONI[1:], 1))
+                     for n, (sid, nome, _, descrizione) in enumerate(SEZIONI[1:], 1))
     schede['inizio'] = [V.testata_inizio(df_master, stamp), V.Html(f'<nav class="elenco" aria-label="Indice">{elenco}</nav>')]
-    nav = ''.join(f'<a href="#{sid}">{tema.esc(nome)}</a>' for sid, nome, _, _ in tema.SEZIONI)
+    nav = ''.join(f'<a href="#{sid}">{tema.esc(nome)}</a>' for sid, nome, _, _ in SEZIONI)
     sezioni = ''.join(f'<section class="scheda stack" id="tab-{sid}" aria-label="{tema.esc(nome)}">{r(schede[sid])}</section>'
-                      for sid, nome, _, _ in tema.SEZIONI)
+                      for sid, nome, _, _ in SEZIONI)
     if cdn:
         plotly_js = f'<script src="https://cdn.plot.ly/plotly-{plotly.offline.get_plotlyjs_version()}.min.js" charset="utf-8"></script>'
     else:
