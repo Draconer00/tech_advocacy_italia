@@ -29,7 +29,7 @@ from utils.feedback_schema import load_feedback  # noqa: E402
 from utils.legami_ricerca import STATI as STATI_LEGAME  # noqa: E402
 from utils.ong_manual_entries import carica_documenti_manuali  # noqa: E402
 from nlp.allarme import SOGLIA_IMPORTANTE  # noqa: E402
-from nlp.theme_matching import TEMA_GENERALE, TEMI_TRASVERSALI, carica_temi as carica_temi_registro, carica_registro_temi  # noqa: E402
+from nlp.theme_matching import TEMA_GENERALE, TEMI_TRASVERSALI, carica_temi as carica_temi_registro, carica_registro_temi, macro_temi  # noqa: E402
 
 log = logging.getLogger(__name__)
 
@@ -651,7 +651,7 @@ _KW_TECNICO = (
     "deepfake", "adversarial", "model training", "training data",
     "technical standard", "interoperability",
 )
-# Baseline Y dal focus dichiarato nel profilo ONG (negativo = tecnico, positivo = legale).
+# Baseline Y assegnata a mano a ogni ONG (negativo = tecnico, positivo = legale).
 _BASELINE_Y_ONG = {
     "Hermes Center": -0.50, "AI Forensics": -0.45, "AlgorithmWatch": -0.40,
     "Electronic Frontier Foundation": -0.25, "Slow Web": -0.20, "NINA": -0.20,
@@ -720,47 +720,6 @@ def prepara_posizionamento(df_ong: pd.DataFrame, salva: bool = False) -> tuple[p
 
 
 # --- NETWORK ONG <-> TEMI -----------------------------------------------------
-STOPWORDS_MATCHING = {
-    "del", "della", "dei", "delle", "dello", "degli", "per", "con", "che", "una", "uno",
-    "gli", "nella", "nel", "nello", "sul", "sulla", "sui", "come", "loro", "questo",
-    "questa", "sono", "essere", "anche", "alla", "alle", "agli", "and", "the", "of", "for",
-}
-
-
-def _parole_significative(testo) -> set:
-    """Parole >3 caratteri, minuscole, senza stopword (matching keyword-overlap)."""
-    if not testo:
-        return set()
-    parole = set()
-    for token in str(testo).lower().replace(',', ' ').replace(';', ' ').split():
-        token = token.strip('.,;:()[]"\'')
-        if len(token) > 3 and token not in STOPWORDS_MATCHING:
-            parole.add(token)
-    return parole
-
-
-def _termini_da_lista_serializzata(valore) -> set:
-    termini = set()
-    for frase in _lista_da_stringa(valore):
-        termini |= _parole_significative(frase)
-    return termini
-
-
-_SINONIMI_TEMA = {
-    'intelligenza artificiale': 'Intelligenza Artificiale', 'ia': 'Intelligenza Artificiale',
-    'ai': 'Intelligenza Artificiale', 'artificial intelligence': 'Intelligenza Artificiale',
-    'crittografia': 'Crittografia', 'criptografia': 'Crittografia',
-}
-
-
-def _normalizza_tema(tema: str) -> str:
-    low = tema.strip().lower()
-    for sin, standard in _SINONIMI_TEMA.items():
-        if sin in low or low == sin:
-            return standard
-    return tema.strip().title()
-
-
 def correzioni_ong_manuali() -> dict:
     """titolo -> ONG corretta (tipo_correzione 'ong_collegata'); l'ultima vince."""
     df = load_feedback(PERCORSO_FEEDBACK)
@@ -788,92 +747,81 @@ GIORNI_RETE, GIORNI_RETE_URGENTI = 30, 180
 
 def _in_finestra(df: pd.DataFrame, giorni: int, giorni_urgenti: int) -> pd.Series:
     oggi = pd.Timestamp(datetime.now().date())
-    date = pd.to_datetime(df['data_pubblicazione'], errors='coerce')
+    date = pd.to_datetime(df['data'], errors='coerce')
     urgenti = df['livello_allarme'] >= SOGLIA_IMPORTANTE
     return (date >= oggi - pd.Timedelta(days=giorni)) | (urgenti & (date >= oggi - pd.Timedelta(days=giorni_urgenti)))
 
 
-def costruisci_grafo(df_ong: pd.DataFrame, fonti_generaliste: dict[str, pd.DataFrame],
-                     profilo_keywords: dict, correzioni: dict,
+# Un'ONG si lega a un tema se se ne occupa davvero: documenti dell'ultimo anno, almeno due
+# e almeno uno su dieci. 'Diritti Digitali' è comune a quasi tutti e non distinguerebbe nessuno.
+GIORNI_PROFILO, MIN_DOCUMENTI_TEMA, MIN_QUOTA_TEMA = 365, 2, .10
+
+
+def _temi_rete(serie: pd.Series) -> pd.Series:
+    """Macro-temi di ogni documento, dal principale: prima gli argomenti, poi gli aspetti trasversali."""
+    validi = set(macro_temi()) - {TEMA_GENERALE}
+    return serie.fillna('').map(lambda v: sorted((t for t in dict.fromkeys(str(v).split('|')) if t in validi),
+                                                 key=lambda t: t in TEMI_TRASVERSALI))
+
+
+def costruisci_grafo(df_ong: pd.DataFrame, df_master: pd.DataFrame, correzioni: dict,
                      giorni: int = GIORNI_RETE, giorni_urgenti: int = GIORNI_RETE_URGENTI):
-    """Grafo ONG -> Temi -> Notizie (le recenti, più quelle urgenti fino a un limite
-    più lungo; senza data restano fuori). Notizie ONG agganciate al publisher (ground
-    truth), con override delle correzioni manuali; notizie di altre fonti agganciate
-    al tema con più overlap lessicale (nessun aggancio forzato sotto soglia)."""
+    """Grafo ONG - temi del radar - notizie recenti (quelle urgenti fino a un limite più
+    lungo; senza data restano fuori). Le notizie delle ONG stanno accanto a chi le pubblica,
+    salvo correzioni a mano; quelle delle altre fonti accanto al loro tema principale.
+    `df_ong`: vedi ong_come_unificato. G.graph['fuori']: ONG senza legami né notizie da mostrare."""
     import networkx as nx
-    from nlp.entity_linking import link_ong
 
+    ong = df_ong[df_ong['fonte'].isin(ONG_COLLEGABILI)]
+    altre = df_master[~df_master['fonte'].isin(ONG_COLLEGABILI)]
+    ong, altre = (d.assign(temi_rete=_temi_rete(d['temi']),
+                           livello_allarme=pd.to_numeric(d['livello_allarme'], errors='coerce').fillna(1))
+                  for d in (ong, altre))
     G = nx.Graph()
-    tema_keywords: dict = {}
-    for nome_ong, dati_ong in PROFILI_ONG.items():
-        G.add_node(nome_ong, group='ONG', testo=dati_ong['descrizione'])
-        for tema in dati_ong.get('focus', []):
-            tn = _normalizza_tema(tema)
-            if tn not in G:
-                G.add_node(tn, group='Tema')
-            G.add_edge(nome_ong, tn)
-            tema_keywords.setdefault(tn, set())
-            tema_keywords[tn] |= _parole_significative(tema) | _parole_significative(tn)
 
-    profili_arricchiti = {n: {**d, 'focus': list(d.get('focus', [])) + profilo_keywords.get(n, [])}
-                          for n, d in PROFILI_ONG.items()}
-
-    df = df_ong.copy()
-    df['data_pubblicazione'] = pd.to_datetime(df['data_pubblicazione'], errors='coerce',
-                                              format='mixed', utc=True).dt.date
-    df['livello_allarme'] = pd.to_numeric(df['livello_allarme'], errors='coerce').fillna(1)
-    for _, n in df[_in_finestra(df, giorni, giorni_urgenti)].iterrows():
-        titolo = str(n['titolo'])
-        ancora = correzioni.get(str(n['titolo']).strip())
-        ancora = ancora if ancora in G else None
-        if ancora is None:
-            pub = str(n.get('nome_organizzazione', '')).strip()
-            ancora = pub if pub in G else None
-        if ancora is None:
-            testo = (str(n['titolo']) + " " + str(n.get('testo_completo', ''))).lower()
-            cand, _ = link_ong(testo, profili_arricchiti, return_score=True)
-            ancora = cand if cand in G else None
-        if ancora is not None:
-            chiave = f'notizia:{titolo}'
-            if chiave not in G:
-                G.add_node(chiave, group='Notizia', titolo=titolo, url=str(n.get('url', '')),
-                           data=n['data_pubblicazione'], fonte=str(n.get('nome_organizzazione', '')))
-                G.add_edge(ancora, chiave)
-
-    for etichetta, df_f in fonti_generaliste.items():
-        if df_f.empty or 'titolo' not in df_f.columns:
+    anno = ong[pd.to_datetime(ong['data'], errors='coerce') >= pd.Timestamp.now() - pd.Timedelta(days=GIORNI_PROFILO)]
+    recenti = ong[_in_finestra(ong, giorni, giorni_urgenti)]
+    for nome in ONG_COLLEGABILI:
+        documenti = anno[anno['fonte'] == nome]
+        conta = documenti['temi_rete'].explode().value_counts()
+        conta = conta[(conta >= MIN_DOCUMENTI_TEMA) & (conta >= MIN_QUOTA_TEMA * len(documenti))]
+        if conta.empty and nome not in set(recenti['fonte']) | set(correzioni.values()):
             continue
-        df_f = df_f.copy()
-        df_f['data_pubblicazione'] = pd.to_datetime(df_f.get('data_pubblicazione'), errors='coerce',
-                                                    format='mixed', utc=True).dt.date
-        df_f['livello_allarme'] = pd.to_numeric(df_f.get('livello_allarme', 1), errors='coerce').fillna(1)
-        for _, n in df_f[_in_finestra(df_f, giorni, giorni_urgenti)].iterrows():
-            titolo_raw = str(n.get('titolo', '')).strip()
-            if not titolo_raw:
-                continue
-            termini = (_parole_significative(n.get('titolo', ''))
-                       | _termini_da_lista_serializzata(n.get('Parole_Chiave'))
-                       | _termini_da_lista_serializzata(n.get('Entita_Coinvolte')))
-            migliore, punteggio = None, 0
-            for tn, parole in tema_keywords.items():
-                s = len(termini & parole)
-                if s > punteggio:
-                    migliore, punteggio = tn, s
-            if migliore is None or punteggio < 1:
-                continue
-            chiave = f'generale:{titolo_raw}'
-            if chiave not in G:
-                G.add_node(chiave, group='NotiziaGenerale', titolo=titolo_raw, url=str(n.get('url', '')),
-                           data=n['data_pubblicazione'], fonte=etichetta)
-                G.add_edge(migliore, chiave)
+        testo = PROFILI_ONG[nome]['descrizione'] + '.'
+        if len(conta):
+            testo += (f' Su {len(documenti)} documenti degli ultimi 12 mesi: '
+                      + ', '.join(f'{t} {n}' for t, n in conta.items()) + '.')
+        G.add_node(nome, group='ONG', testo=testo)
+        for t in conta.index:
+            G.add_node(t, group='Tema')
+            G.add_edge(nome, t)
+    G.graph['fuori'] = [n for n in ONG_COLLEGABILI if n not in G]
+
+    def aggiungi(r, gruppo: str, legami: list[str]) -> None:
+        """Il primo legame è il nodo accanto a cui sta la notizia."""
+        chiave = f'notizia:{r.url or r.titolo}'
+        if not legami or chiave in G:
+            return
+        G.add_node(chiave, group=gruppo, titolo=str(r.titolo), url=str(r.url), data=r.data,
+                   fonte=r.sottofonte or r.fonte)
+        for nodo in legami:
+            if nodo not in G:
+                G.add_node(nodo, group='Tema')
+            G.add_edge(nodo, chiave)
+
+    for r in recenti.itertuples():
+        corretta = correzioni.get(str(r.titolo).strip())
+        aggiungi(r, 'Notizia', [corretta if corretta in G else r.fonte] + r.temi_rete)
+    for r in altre[_in_finestra(altre, giorni, giorni_urgenti)].itertuples():
+        aggiungi(r, 'NotiziaGenerale', r.temi_rete)
     return G
 
 
 def statistiche_grafo(G) -> dict:
-    gruppi = [d.get('group') for _, d in G.nodes(data=True)]
-    return {'ONG': gruppi.count('ONG'), 'Tema': gruppi.count('Tema'),
-            'Notizia': gruppi.count('Notizia'), 'NotiziaGenerale': gruppi.count('NotiziaGenerale'),
-            'archi': G.number_of_edges()}
+    gruppi = dict(G.nodes(data='group'))
+    conta = {g: list(gruppi.values()).count(g) for g in GRUPPI_GRAFO}
+    return {**conta, 'archi': sum({gruppi[a], gruppi[b]} == {'ONG', 'Tema'} for a, b in G.edges()),
+            'fuori': G.graph.get('fuori', [])}
 
 
 def data_aggiornamento() -> datetime | None:

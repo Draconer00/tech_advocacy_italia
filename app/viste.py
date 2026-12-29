@@ -376,7 +376,7 @@ def vista_geo(df: pd.DataFrame, ordine_tipi: list[str]) -> list:
 def testata_network() -> Html:
     return Html(tema.rd(
         tema.sec_head('Network',
-                      'Ogni ONG è collegata ai temi del suo profilo e alle notizie che ha pubblicato negli ultimi '
+                      'Ogni ONG è collegata ai temi di cui si occupa di più e alle notizie che ha pubblicato negli ultimi '
                       f'{dati.GIORNI_RETE} giorni, o negli ultimi 6 mesi se hanno urgenza 4-5. '
                       'Tocca un nome per seguirne i legami.')
         + tema.legenda([dati.GRUPPI_GRAFO[k] for k in ('ONG', 'Tema', 'Notizia', 'NotiziaGenerale')])))
@@ -386,14 +386,17 @@ def vista_network(mappa: dict, stats: dict) -> list:
     return [
         Pannello('', [MappaRadar(mappa, 'network')],
                  nota='Trascina lo sfondo per spostarti, usa la rotella o due dita per lo zoom; con il mouse puoi anche '
-                      'spostare i nomi. Le notizie di altre fonti si agganciano al tema con più parole chiave in comune: '
-                      'è un legame indicativo, e sotto la soglia minima restano fuori.'),
+                      'spostare i nomi. I temi sono quelli assegnati dal radar: un legame tra ONG e tema richiede almeno '
+                      f'{dati.MIN_DOCUMENTI_TEMA} documenti negli ultimi 12 mesi e il {dati.MIN_QUOTA_TEMA:.0%} di quelli pubblicati. '
+                      'Le notizie di altre fonti, comprese le istituzioni, stanno accanto al loro tema principale. '
+                      '"Diritti Digitali" non compare perché è comune a quasi tutti.'),
         Html(tema.rd(tema.kpi_row([(fmt_int(stats['ONG']), 'organizzazioni'),
-                                   (fmt_int(stats['Tema']), 'temi monitorati'),
+                                   (fmt_int(stats['Tema']), 'temi'),
                                    (fmt_int(stats['Notizia']), 'notizie ONG'),
                                    (fmt_int(stats['NotiziaGenerale']), 'notizie da altre fonti'),
-                                   (fmt_int(stats['archi']), 'connessioni')]))),
-    ]
+                                   (fmt_int(stats['archi']), 'legami tra ONG e temi')]))),
+    ] + ([Html(tema.rd(tema.nota('Fuori dalla mappa, perché il radar ha raccolto pochi documenti recenti o nessuno: '
+                                 + esc(', '.join(stats['fuori'])) + '.')))] if stats['fuori'] else [])
 
 
 # --- 5. POSIZIONAMENTO ---------------------------------------------------------

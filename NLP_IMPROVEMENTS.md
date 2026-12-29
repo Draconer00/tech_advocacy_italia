@@ -166,7 +166,20 @@ Open follow-ups: calibrate sub-theme thresholds with targeted gold labels (a sma
 
 ### Linked NGO (to be redesigned)
 
-The "ONG collegata" label was removed on 2026-12-24: it counted generic profile keywords, and disagreed with the actual publisher in 61% of NGO documents. A reliable version should separate three facts: who **published** a document (known), who is **named** in it (exact names and aliases, whole words), and who **works on the same theme** (shared themes, shown as a suggestion, never as a link). It needs a small hand-labeled sample to measure precision before returning to the dashboard. `nlp/entity_linking.py` is kept for the network graph.
+The "ONG collegata" label was removed on 2026-12-24: it counted generic profile keywords, and disagreed with the actual publisher in 61% of NGO documents. A reliable version should separate three facts: who **published** a document (known), who is **named** in it (exact names and aliases, whole words), and who **works on the same theme** (shared themes, shown as a suggestion, never as a link). It needs a small hand-labeled sample to measure precision before returning to the dashboard. `nlp/entity_linking.py` was removed on 2026-12-29, when the network graph moved to the radar themes.
+
+Tried on 2026-12-29, on 434 news items from other sources and 590 NGO documents:
+
+| Signal | Result |
+|---|---|
+| NGO named in the news item | 0: most texts are summaries of about 370 characters |
+| NGO article linking to an archived news item | 0 |
+| Same event (`nlp/fatti.py`) | 1, correct |
+| Same dossier (15 hand-written term groups, last 6 months) | 38 of 292 items; broad terms such as "health data" are often wrong |
+| Similar text and a shared theme (as in `nlp/ricerca.py`, threshold 0.65) | 134 items, many wrong: one generic article takes 47 of the 67 links above 0.75 |
+| Same, without NGO articles that attract more than 3 items | 18 links above 0.73 on 16 items, mostly sensible when read |
+
+Suggested design: certain links (named, linked, same event) kept apart from proposals (similar text without the generic articles), each with its reason and confirmed or removed by hand. The threshold was chosen by reading these same examples, so it still has to be measured on about 40 judged links.
 
 ### NGO Testimony Integration
 

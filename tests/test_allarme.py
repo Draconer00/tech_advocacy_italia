@@ -153,7 +153,8 @@ def test_una_correzione_arriva_a_tutte_le_sezioni(tmp_path, monkeypatch):
     prima = csv.read_bytes()
 
     def notizie_rete():
-        G = dati.costruisci_grafo(dati.carica_dati_ong(), {}, {}, {})
+        vista = dati.prepara_master(dati.carica_dati_unificati())
+        G = dati.costruisci_grafo(dati.ong_come_unificato(dati.carica_dati_ong(), vista), vista, {})
         return sorted(d["titolo"] for _, d in G.nodes(data=True) if d["group"] == "Notizia")
     assert notizie_rete() == []
 
@@ -180,5 +181,5 @@ def test_una_correzione_arriva_a_tutte_le_sezioni(tmp_path, monkeypatch):
     (29, 1, True), (31, 3, False), (31, 4, True), (179, 5, True), (181, 5, False), (None, 5, False)])
 def test_finestra_della_rete(giorni_fa, urgenza, dentro):
     data = None if giorni_fa is None else (pd.Timestamp.now() - pd.Timedelta(days=giorni_fa)).date()
-    df = pd.DataFrame({"data_pubblicazione": [data], "livello_allarme": [urgenza]})
+    df = pd.DataFrame({"data": [data], "livello_allarme": [urgenza]})
     assert dati._in_finestra(df, dati.GIORNI_RETE, dati.GIORNI_RETE_URGENTI).tolist() == [dentro]

@@ -8,9 +8,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scrapers.comune import data_voce, documento, salva, scarica_feed
 
-# Profilo di ciascuna ONG monitorata: tipo, area geografica, descrizione e
-# focus tematico usati per l'entity linking e il grafo "Network Temi" nella
-# dashboard. Registro pubblico e trasparente: chiunque può proporre modifiche
+# Profilo di ciascuna ONG monitorata: tipo, area geografica e
+# descrizione. Registro pubblico e trasparente: chiunque può proporre modifiche
 # o l'aggiunta di una nuova organizzazione via PR.
 # Nel feed delle ONG ci sono anche un'istituzione e un monitoraggio normativo.
 NON_ONG = {'Istituzione Europea', 'Monitoraggio Normativo'}
@@ -19,154 +18,132 @@ PROFILI_ONG = {
         "tipo_organizzazione": "Associazione Advocacy",
         "area_geografica": "Italia",
         "descrizione": "Associazione italiana per la tutela della privacy e dei diritti digitali",
-        "focus": ["dati personali", "sorveglianza", "intelligenza artificiale"],
         "url_sito": "https://privacynetwork.it"
     },
     "Noyb (Privacy UE)": {
         "tipo_organizzazione": "Organizzazione Legale",
         "area_geografica": "Unione Europea",
         "descrizione": "Organizzazione europea che porta avanti casi legali e strategie per applicare il GDPR",
-        "focus": ["GDPR", "multate", "contenziosi strategici"],
         "url_sito": "https://noyb.eu"
     },
     "EDRi (Europa)": {
         "tipo_organizzazione": "Rete Europea",
         "area_geografica": "Europa",
         "descrizione": "Rete di oltre 40 organizzazioni che difendono i diritti digitali in UE",
-        "focus": ["policy europea", "diritti civili", "regolamentazione"],
         "url_sito": "https://edri.org"
     },
     "AlgorithmWatch": {
         "tipo_organizzazione": "Organizzazione di Ricerca",
         "area_geografica": "Internazionale",
         "descrizione": "Monitora e valuta l'impatto sociale degli algoritmi e dell'intelligenza artificiale",
-        "focus": ["auditing algoritmico", "trasparenza IA"],
         "url_sito": "https://algorithmwatch.org"
     },
     "Hermes Center": {
         "tipo_organizzazione": "Centro Ricerca",
         "area_geografica": "Italia",
         "descrizione": "Centro internazionale studi su sicurezza informatica e diritti digitali",
-        "focus": ["crittografia", "anonimato", "censura"],
         "url_sito": "https://hermescenter.org"
     },
     "AI Forensics": {
         "tipo_organizzazione": "Organizzazione di Ricerca",
         "area_geografica": "Internazionale",
         "descrizione": "Organizzazione indipendente che investiga e audita sistemi di intelligenza artificiale",
-        "focus": ["audit IA", "trasparenza algoritmica", "responsabilità AI"],
         "url_sito": "https://aiforensics.org"
     },
     "Slow Web": {
         "tipo_organizzazione": "Associazione Advocacy",
         "area_geografica": "Italia",
         "descrizione": "Movimento per un web più umano, sostenibile e rispettoso delle persone",
-        "focus": ["decentralizzazione", "etica digitale", "sostenibilità"],
         "url_sito": "https://slow-web.it"
     },
     "NINA": {
         "tipo_organizzazione": "Progetto Culturale",
         "area_geografica": "Italia",
         "descrizione": "Not Intelligent Not Artificial - Critica e analisi sull'intelligenza artificiale",
-        "focus": ["critica IA", "filosofia tecnologica"],
         "url_sito": "https://ninabot.org"
     },
     "The Good Lobby Italia": {
         "tipo_organizzazione": "Organizzazione Advocacy",
         "area_geografica": "Italia",
         "descrizione": "Formazione e attivismo per la partecipazione democratica e il lobbying civico",
-        "focus": ["democrazia", "trasparenza istituzionale"],
         "url_sito": "https://thegoodlobby.it"
     },
     "Amnesty Italia": {
         "tipo_organizzazione": "Organizzazione Diritti Umani",
         "area_geografica": "Italia",
         "descrizione": "Sezione italiana di Amnesty International per la difesa dei diritti umani",
-        "focus": ["diritti umani", "giustizia"],
         "url_sito": "https://amnesty.it"
     },
     "Antigone": {
         "tipo_organizzazione": "Associazione",
         "area_geografica": "Italia",
         "descrizione": "Associazione per i diritti e le garanzie nel sistema penitenziario",
-        "focus": ["carceri", "giustizia penale"],
         "url_sito": "https://antigone.it"
     },
     "Italiani Senza Cittadinanza": {
         "tipo_organizzazione": "Rete Advocacy",
         "area_geografica": "Italia",
         "descrizione": "Rete per i diritti dei migranti e la cittadinanza universale",
-        "focus": ["cittadinanza", "migrazioni"],
         "url_sito": "https://italianisenzacittadinanza.it"
     },
     "SOMO (Multinazionali)": {
         "tipo_organizzazione": "Centro Ricerca",
         "area_geografica": "Internazionale",
         "descrizione": "Organizzazione che monitora l'impatto delle multinazionali sui diritti umani",
-        "focus": ["corporate accountability", "diritti economici"],
         "url_sito": "https://somo.nl"
     },
     "STRALI": {
         "tipo_organizzazione": "Centro Studi",
         "area_geografica": "Italia",
         "descrizione": "Studi e ricerche su lavoro, diritti e trasformazioni sociali",
-        "focus": ["lavoro", "economia"],
         "url_sito": "https://strali.org"
     },
     "Access Now": {
         "tipo_organizzazione": "Organizzazione Internazionale",
         "area_geografica": "Internazionale",
         "descrizione": "Difende i diritti digitali nel mondo intero",
-        "focus": ["internet freedom", "shutdown", "sorveglianza"],
         "url_sito": "https://www.accessnow.org"
     },
     "Electronic Frontier Foundation": {
         "tipo_organizzazione": "Organizzazione Legale",
         "area_geografica": "Internazionale",
         "descrizione": "Prima organizzazione mondiale per la difesa dei diritti digitali",
-        "focus": ["libertà digitale", "crittografia", "brevetti"],
         "url_sito": "https://www.eff.org"
     },
     "Privacy International": {
         "tipo_organizzazione": "Organizzazione di Ricerca",
         "area_geografica": "Internazionale",
         "descrizione": "Monitora lo stato della privacy a livello globale",
-        "focus": ["sorveglianza di massa", "dati personali", "AI"],
         "url_sito": "https://privacyinternational.org"
     },
     "Open Rights Group": {
         "tipo_organizzazione": "Organizzazione Advocacy",
         "area_geografica": "Regno Unito",
         "descrizione": "Organizzazione britannica per i diritti digitali",
-        "focus": ["GDPR", "sorveglianza", "open data"],
         "url_sito": "https://www.openrightsgroup.org"
     },
     "EDPS Garante Privacy UE": {
         "tipo_organizzazione": "Istituzione Europea",
         "area_geografica": "Unione Europea",
         "descrizione": "Garante Europeo per la Protezione dei Dati",
-        "focus": ["GDPR", "applicazione normativa", "IA"],
         "url_sito": "https://edps.europa.eu"
     },
     "Commissione Europea DG Connect": {
         "tipo_organizzazione": "Istituzione Europea",
         "area_geografica": "Unione Europea",
         "descrizione": "Direzione Generale Rete e Contenuti Digitali",
-        "focus": ["AI Act", "Digital Services Act", "DMA"],
         "url_sito": "https://digital-strategy.ec.europa.eu"
     },
     "Consiglio d'Europa": {
         "tipo_organizzazione": "Istituzione Internazionale",
         "area_geografica": "Europa",
         "descrizione": "Convenzione Diritti Umani e diritto tecnologico",
-        "focus": ["diritti umani", "governance AI", "etica"],
         "url_sito": "https://www.coe.int"
     },
     "AI Act Monitor": {
         "tipo_organizzazione": "Monitoraggio Normativo",
         "area_geografica": "Unione Europea",
         "descrizione": "Monitoraggio indipendente dell'implementazione dell'AI Act",
-        "focus": ["AI Act", "regolamentazione IA", "conformità"],
         "url_sito": "https://artificialintelligenceact.eu",
         "posizione_geografica": 0.7,
         "posizione_tipologica": 0.8

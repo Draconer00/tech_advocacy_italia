@@ -140,7 +140,9 @@ function mappaRadar(radice, dati) {
     for (const [a, b] of dati.archi) {
       const na = nodi[a], nb = nodi[b], lieve = forma(na) === 'punto' || forma(nb) === 'punto';
       const vivo = fuoco && (na === fuoco || nb === fuoco);
-      if (dati.assi && !vivo) continue;
+      // Una notizia sta accanto a un nodo; gli altri suoi legami si vedono quando serve.
+      const secondario = lieve && na.padre !== b && nb.padre !== a;
+      if ((dati.assi || secondario) && !vivo) continue;
       const [x1, y1] = schermo(na), [x2, y2] = schermo(nb);
       ctx.globalAlpha = fuoco && !vivo ? spento : 1;
       ctx.strokeStyle = vivo ? '#1f4fd8' : lieve ? '#e3e8ef' : '#b3c0d0';

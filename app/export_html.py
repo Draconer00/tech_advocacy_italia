@@ -38,7 +38,6 @@ import viste as V  # noqa: E402
 from nlp.allarme import SOGLIA_RILEVANTE  # noqa: E402
 from scrapers.scraper_ong import PROFILI_ONG  # noqa: E402
 from utils.legami_ricerca import carica_revisioni  # noqa: E402
-from utils.ong_profile import carica_profilo_keywords_ong  # noqa: E402
 
 CARTELLA_EXPORT = os.path.join(dati.CARTELLA_ROOT, 'export')
 
@@ -211,13 +210,7 @@ def costruisci_schede(stamp: str) -> tuple[dict[str, list], pd.DataFrame]:
     if df_ong.empty:
         schede['network'] = [V.testata_network(), V.Html(tema.rd(tema.callout('Nessun dato ONG disponibile.', 'warn')))]
     else:
-        fonti_generaliste = {
-            "Tech News Italiane": dati.carica_dati_tech_news(),
-            "RSS Regolatori Europei": dati.carica_dati_rss_eu(), "Parlamento Europeo": dati.carica_dati_eu_parl(),
-            "AGCOM": dati.carica_dati_agcom(),
-        }
-        G = dati.costruisci_grafo(df_ong, fonti_generaliste, carica_profilo_keywords_ong(),
-                                  dati.correzioni_ong_manuali())
+        G = dati.costruisci_grafo(dati.ong_come_unificato(df_ong, df_master), df_master, dati.correzioni_ong_manuali())
         schede['network'] = [V.testata_network()] + V.vista_network(grafici.mappa_rete(G), dati.statistiche_grafo(G))
 
     # 5. Posizionamento (salva=False: l'export non scrive file di stato)

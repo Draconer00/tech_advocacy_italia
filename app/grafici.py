@@ -184,7 +184,10 @@ def _in_righe(p: np.ndarray, ingombri: np.ndarray, larga: float) -> tuple[np.nda
             xy[i] = x + ingombri[i, 0], y + mezza
             x += 2 * ingombri[i, 0] + vuoto
         y += 2 * mezza + 5
-    return xy, y
+    # Con pochi nomi le righe si allargano in altezza, per dare spazio alle notizie.
+    alta = max(y, larga * 1.6)
+    xy[:, 1] *= alta / y
+    return xy, alta
 
 
 def _firma(d: dict) -> dict:
@@ -200,7 +203,7 @@ def _data(v) -> str:
 
 def mappa_rete(G) -> dict:
     """Grafo di dati.costruisci_grafo -> dati per la mappa: ONG e temi con una posizione,
-    ogni notizia attorno al nodo a cui è agganciata."""
+    ogni notizia attorno al primo nodo a cui è legata."""
     cardini = [n for n, d in G.nodes(data=True) if d['group'] in ('ONG', 'Tema')]
     posto = {n: i for i, n in enumerate(cardini)}
     figli: dict = {n: [] for n in cardini}
@@ -211,13 +214,20 @@ def mappa_rete(G) -> dict:
     interno = np.array([13. if G.nodes[n]['group'] == 'ONG' else 9. for n in cardini])
     raggi = interno + np.array([7.5 * np.sqrt(len(figli[n])) + (10 if figli[n] else 8) for n in cardini])
     archi = [(posto[a], posto[b]) for a, b in G.edges() if a in posto and b in posto]
+    # Chi non ha legami diretti sta vicino ai nodi con cui condivide notizie: da solo finirebbe
+    # lontano e la mappa si schiaccerebbe per farcelo stare.
+    soli = set(range(len(cardini))) - {i for arco in archi for i in arco}
+    vicini = archi + sorted({(posto[n], posto[v]) for n in cardini if posto[n] in soli
+                             for m in G.neighbors(n) for v in G.neighbors(m) if v != n})
     # ONG: cerchio con il nome sotto; temi: il nome sta sul nodo.
-    forma, posti, riquadri = _attrai(raggi, archi), [], []
+    forma, posti, riquadri = _attrai(raggi, vicini), [], []
+    nuvole = np.array([7.5 * len(figli[n]) ** .5 + 12 if figli[n] else 0 for n in cardini])[:, None]
     for larga, alta, m_ong, m_tema in _RIQUADRI:
         misure = [(m_ong, 4) if G.nodes[n]['group'] == 'ONG' else (m_tema, 11) for n in cardini]
         ingombri = np.array([[len(n) * m[0] + bordo, m[1]] for n, (m, bordo) in zip(cardini, misure)])
         if alta:
-            xy = _separa(forma, ingombri, archi, larga, alta)
+            # Anche le notizie attorno al nodo hanno il loro spazio, così i gruppi non si mescolano.
+            xy = _separa(forma, np.maximum(ingombri, nuvole), vicini, larga, alta)
         else:
             xy, alta = _in_righe(forma, ingombri, larga)
         xy[:, 1] -= [m_ong[1] / 2 if G.nodes[n]['group'] == 'ONG' else 0 for n in cardini]  # posto per il nome sotto
@@ -235,7 +245,7 @@ def mappa_rete(G) -> dict:
             nodi.append({'nome': d['titolo'], 'giro': round(j * 2.39996, 2), 'dist': round(7.5 * j ** .5, 1), 'r': 3.2, 'gruppo': d['group'],
                          'sotto': ' · '.join(x for x in (d.get('fonte', ''), _data(d.get('data'))) if x),
                          'url': d.get('url', ''), 'padre': posto[n]})
-            archi.append((posto[n], len(nodi) - 1))
+            archi += [(posto[v], len(nodi) - 1) for v in G.neighbors(m)]
     forme = {'ONG': 'cerchio', 'Tema': 'pillola'}
     return _firma({
         'descrizione': f'Rete di {len(cardini)} ONG e temi con le notizie collegate. Usa il menu "Vai a" per scegliere '

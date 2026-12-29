@@ -6,6 +6,7 @@ import pandas as pd
 
 RADICE = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(RADICE), str(RADICE / "app")]
+import dati
 import grafici
 import tema
 
@@ -51,6 +52,52 @@ def test_rete_ogni_notizia_sta_accanto_a_chi_la_pubblica():
     notizie = [n for n in nodi if n["padre"] is not None]
     assert len(notizie) == 30
     assert {nodi[n["padre"]]["gruppo"] for n in notizie} == {"ONG"}
+
+
+def _documenti(righe):
+    """(fonte, giorni fa, temi, quanti) -> documenti nel formato della vista unificata."""
+    oggi = pd.Timestamp.now()
+    return pd.DataFrame([
+        {"url": f"https://x/{i}-{j}", "titolo": f"T{i}-{j}", "fonte": fonte, "sottofonte": "", "temi": temi,
+         "data": (oggi - pd.Timedelta(days=giorni)).date(), "livello_allarme": 1}
+        for i, (fonte, giorni, temi, quanti) in enumerate(righe) for j in range(quanti)])
+
+
+def test_rete_un_legame_con_un_tema_va_misurato_sui_documenti():
+    ong = _documenti([
+        ("AlgorithmWatch", 60, "Intelligenza Artificiale|Diritti Digitali", 20),
+        ("AlgorithmWatch", 60, "Lavoro", 2),        # 2 su 23: meno di uno su dieci
+        ("AlgorithmWatch", 60, "Minori", 1),        # un solo documento
+        ("Access Now", 400, "Sorveglianza", 9),     # troppo vecchi
+        ("AI Act Monitor", 5, "Intelligenza Artificiale", 3),  # non è un'ONG
+    ])
+    G = dati.costruisci_grafo(ong, ong, {})
+    assert set(G["AlgorithmWatch"]) == {"Intelligenza Artificiale"}
+    assert "Intelligenza Artificiale 20" in G.nodes["AlgorithmWatch"]["testo"]
+    assert "Access Now" in G.graph["fuori"] and "Access Now" not in G
+    assert "AI Act Monitor" not in G and "AI Act Monitor" not in G.graph["fuori"]
+    s = dati.statistiche_grafo(G)
+    assert (s["ONG"], s["Tema"], s["archi"], s["Notizia"], s["NotiziaGenerale"]) == (1, 1, 1, 0, 3)
+
+
+def test_rete_le_notizie_seguono_i_temi_del_radar():
+    altre = _documenti([
+        ("Garante Privacy", 3, "Decisioni Istituzionali|Privacy e Dati|Diritti Digitali", 1),
+        ("Tech News", 3, "Diritti Digitali", 1),    # solo il tema ampio: nessun posto
+        ("Tech News", 90, "Cybersicurezza", 1),     # fuori dalla finestra
+    ])
+    ong = _documenti([("Access Now", 3, "Sorveglianza", 1)]).assign(url="https://x/ong", titolo="Dell'ONG")
+    G = dati.costruisci_grafo(ong, pd.concat([altre, ong]), {})
+    assert [n for n in G if G.nodes[n]["group"] == "NotiziaGenerale"] == ["notizia:https://x/0-0"]
+    mappa = grafici.mappa_rete(G)
+    nodi, archi = mappa["nodi"], mappa["archi"]
+    notizie = {n["nome"]: (i, n) for i, n in enumerate(nodi) if n["padre"] is not None}
+    i, n = notizie["T0-0"]
+    assert nodi[n["padre"]]["nome"] == "Privacy e Dati"   # l'argomento prima dell'aspetto trasversale
+    assert {nodi[a]["nome"] for a, b in archi if b == i} == {"Privacy e Dati", "Decisioni Istituzionali"}
+    i, n = notizie["Dell'ONG"]
+    assert nodi[n["padre"]]["nome"] == "Access Now"       # accanto a chi la pubblica
+    assert {nodi[a]["nome"] for a, b in archi if b == i} == {"Access Now", "Sorveglianza"}
 
 
 def test_posizionamento_esclude_le_ong_senza_articoli():

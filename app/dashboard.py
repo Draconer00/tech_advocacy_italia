@@ -32,7 +32,6 @@ import tema  # noqa: E402
 import viste as V  # noqa: E402
 from scrapers.scraper_ong import PROFILI_ONG  # noqa: E402
 from utils.feedback_schema import append_correzioni  # noqa: E402
-from utils.ong_profile import carica_profilo_keywords_ong, salva_profilo_keywords_ong  # noqa: E402
 from utils.legami_ricerca import carica_revisioni, salva_revisioni  # noqa: E402
 from utils.ong_manual_entries import salva_documento_manuale  # noqa: E402
 from nlp.theme_matching import STATI as STATI_TEMA, SOGLIA_SOTTOTEMA, salva_registro_temi  # noqa: E402
@@ -52,20 +51,11 @@ carica_dati_raw_per_fonte = st.cache_data(dati.carica_dati_raw_per_fonte)
 carica_topic_emergenti = st.cache_data(dati.carica_topic_emergenti)
 carica_registro = st.cache_data(dati.carica_registro)
 carica_temi = st.cache_data(dati.carica_temi)
-carica_dati_tech_news = st.cache_data(dati.carica_dati_tech_news)
-carica_dati_rss_eu = st.cache_data(dati.carica_dati_rss_eu)
-carica_dati_eu_parl = st.cache_data(dati.carica_dati_eu_parl)
-carica_dati_agcom = st.cache_data(dati.carica_dati_agcom)
 
 
 @st.cache_data
-def grafo_network(df_ong: pd.DataFrame, profilo: dict, correzioni: dict) -> tuple[dict, dict]:
-    fonti_generaliste = {
-        "Tech News Italiane": carica_dati_tech_news(),
-        "RSS Regolatori Europei": carica_dati_rss_eu(), "Parlamento Europeo": carica_dati_eu_parl(),
-        "AGCOM": carica_dati_agcom(),
-    }
-    G = dati.costruisci_grafo(df_ong, fonti_generaliste, profilo, correzioni)
+def grafo_network(df_ong: pd.DataFrame, df_master: pd.DataFrame, correzioni: dict) -> tuple[dict, dict]:
+    G = dati.costruisci_grafo(dati.ong_come_unificato(df_ong, df_master), df_master, correzioni)
     return grafici.mappa_rete(G), dati.statistiche_grafo(G)
 
 
@@ -502,29 +492,13 @@ def pagina_geografia():
 # ==========================================
 def pagina_network():
     rendi([V.testata_network()])
-    profilo_keywords_ong = carica_profilo_keywords_ong()
     if df_ong.empty:
         rendi([V.Html(tema.rd(tema.callout('Nessun dato ONG disponibile per costruire il network.', 'warn')))])
     else:
-        mappa, stats = grafo_network(df_ong, profilo_keywords_ong, dati.correzioni_ong_manuali())
+        mappa, stats = grafo_network(df_ong, df_master, dati.correzioni_ong_manuali())
         rendi(V.vista_network(mappa, stats))
 
     with strumenti_operatore('network'):
-        with st.expander("Strumenti operatore · Profilo parole chiave ONG"):
-            st.markdown("Parole chiave aggiuntive, specifiche per ONG, usate solo per collegare le notizie "
-                        "all'ONG più pertinente in questo grafo — si sommano al `focus` già definito, "
-                        "non lo sostituiscono.")
-            ong_scelta_profilo = st.selectbox("Organizzazione", options=sorted(PROFILI_ONG.keys()),
-                                              key="ong_profilo_select")
-            testo_keywords = st.text_area("Parole chiave (una per riga)",
-                                          value="\n".join(profilo_keywords_ong.get(ong_scelta_profilo, [])),
-                                          key="ong_profilo_textarea", height=120)
-            if st.button("Salva profilo", key="salva_profilo_ong"):
-                nuove_parole = [r.strip() for r in testo_keywords.split("\n") if r.strip()]
-                salva_profilo_keywords_ong(ong_scelta_profilo, nuove_parole)
-                st.success(f"Profilo di '{ong_scelta_profilo}' aggiornato: {len(nuove_parole)} parole chiave.")
-                st.rerun()
-
         if not df_ong.empty:
             with st.expander("Strumenti operatore · Correggi associazioni notizie → ONG"):
                 st.markdown("Se una notizia è associata alla ONG sbagliata puoi correggere l'associazione qui.")

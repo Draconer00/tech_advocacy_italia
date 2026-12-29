@@ -212,9 +212,8 @@ def valida_registro(df: pd.DataFrame) -> list[str]:
 
 
 def salva_registro_temi(df: pd.DataFrame, percorso: str = _PERCORSO_TEMI) -> str | None:
-    """Valida e salva il registro, con backup timestampato del file precedente
-    (stesso schema di utils/ong_profile.py). È configurazione curata, non un
-    dataset: sovrascriverla è ammesso, perderne la storia no.
+    """Valida e salva il registro, con backup timestampato del file precedente.
+    È configurazione curata, non un dataset: sovrascriverla è ammesso, perderne la storia no.
     Ritorna il percorso del backup; solleva ValueError se il registro non è valido."""
     df = df[COLONNE_REGISTRO].copy()
     for col in ('tema', 'padre', 'stato', 'dal', 'origine'):
