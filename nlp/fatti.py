@@ -78,19 +78,25 @@ def coppie_candidate(df: pd.DataFrame) -> list[tuple[int, int, float, bool]]:
     return coppie
 
 
-def assegna_fatti(df: pd.DataFrame, modello) -> pd.Series:
-    """Codice del fatto per ogni riga, '' se nessun'altra notizia ne parla.
-    Colonne richieste: url, titolo, testo_completo, data, origine (file), editore."""
-    coppie = coppie_candidate(df)
-    if not coppie:
-        return pd.Series('', index=df.index)
+def coppie_confermate(df: pd.DataFrame, coppie: list[tuple[int, int, float, bool]], modello,
+                      soglie=SOGLIE_FONTI_DIVERSE) -> list[tuple[int, int]]:
+    """Le coppie candidate che si somigliano anche nel significato. `soglie` vale tra fonti diverse."""
     usate = sorted({k for i, j, *_ in coppie for k in (i, j)})
     testi = []
     for k in usate:
         titolo, testo = str(df['titolo'].iloc[k]), str(df['testo_completo'].iloc[k])
         testi.append(f"{titolo}. {testo.removeprefix(titolo).strip()[:INIZIO_TESTO]}")
-    vettori = dict(zip(usate, modello.encode(testi, normalize_embeddings=True, show_progress_bar=False)))
+    vettori = dict(zip(usate, modello.encode(testi, normalize_embeddings=True, show_progress_bar=False))) if usate else {}
+    return [(i, j) for i, j, quota, stessa in coppie
+            if any(float(vettori[i] @ vettori[j]) >= s and quota >= q
+                   for s, q in (SOGLIE_STESSA_FONTE if stessa else soglie))]
 
+
+def assegna_fatti(df: pd.DataFrame, modello) -> pd.Series:
+    """Codice del fatto per ogni riga, '' se nessun'altra notizia ne parla.
+    Colonne richieste: url, titolo, testo_completo, data, origine (file), editore."""
+    coppie = coppie_confermate(df, coppie_candidate(df), modello)
+    usate = sorted({k for coppia in coppie for k in coppia})
     capo = {k: k for k in usate}
 
     def radice(k: int) -> int:
@@ -98,12 +104,9 @@ def assegna_fatti(df: pd.DataFrame, modello) -> pd.Series:
             k = capo[k]
         return k
 
-    for i, j, quota, stessa in coppie:
-        somiglianza = float(vettori[i] @ vettori[j])
-        soglie = SOGLIE_STESSA_FONTE if stessa else SOGLIE_FONTI_DIVERSE
-        if any(somiglianza >= s and quota >= q for s, q in soglie):
-            a, b = sorted((radice(i), radice(j)))
-            capo[b] = a
+    for i, j in coppie:
+        a, b = sorted((radice(i), radice(j)))
+        capo[b] = a
     quanti = Counter(radice(k) for k in usate)
     codici = [''] * len(df)
     for k in usate:

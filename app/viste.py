@@ -241,6 +241,50 @@ def vista_prossime(aperte: pd.DataFrame, oggi) -> list:
     return [Html(tema.rd(tema.sottotitolo('Si può ancora intervenire') + _schede_consultazioni(aperte.head(3), oggi)))]
 
 
+# --- SEGNALI -----------------------------------------------------------------------
+SEGNALI_PER_PERSONA = 3
+
+
+def testata_segnali() -> Html:
+    return Html(tema.rd(tema.sec_head(
+        'Segnali',
+        'Cosa scrivono poche persone che possono arrivare prima delle notizie. Servono a sapere dove guardare, '
+        'non a dimostrare qualcosa; il conteggio accanto a ogni nome dice se succede davvero.')
+        + tema.callout("Contenuti <strong>non verificati</strong>: sono opinioni e anticipazioni di chi scrive, non del radar. "
+                       "Non hanno un'urgenza e non contano in mappe, andamenti e ricerca.", 'warn')))
+
+
+def _riepilogo_segnali(df: pd.DataFrame) -> str:
+    if df.empty:
+        return 'Ancora nessun segnale raccolto.'
+    collegati = [n[0]['giorni'] for n in df['notizie'] if n]
+    anticipi = sorted(g for g in collegati if g > 0)
+    testo = (f'Segnali in tema raccolti: {fmt_int(len(df))}, dal {df["data"].dropna().min():%d/%m/%Y}. '
+             + (f'Collegati a una notizia: {len(collegati)}, di cui in anticipo {len(anticipi)}' if collegati
+                else 'Nessuno collegato finora a una notizia'))
+    return testo + (f' (in media di {sum(anticipi) / len(anticipi):.0f} giorni).' if anticipi else '.')
+
+
+def vista_segnali(df: pd.DataFrame, persone: pd.DataFrame, oggi) -> list:
+    recenti = df[df['data'].map(lambda d: pd.notna(d) and (oggi - d).days <= dati.GIORNI_SEGNALI).astype(bool)]
+    blocchi, altri = [], []
+    for p in persone.to_dict('records'):
+        suoi = recenti[recenti['persona'] == p['nome']]
+        altri.append(suoi.iloc[SEGNALI_PER_PERSONA:])
+        schede = ''.join(tema.scheda_segnale(r) for r in suoi.head(SEGNALI_PER_PERSONA).to_dict('records'))
+        blocchi.append(Html(tema.rd(
+            tema.testata_persona(p, _riepilogo_segnali(df[df['persona'] == p['nome']]))
+            + (f'<div class="docs">{schede}</div>' if schede
+               else tema.vuoto(f'Nessun segnale in tema negli ultimi {dati.GIORNI_SEGNALI} giorni.')))))
+    resto = pd.concat(altri) if altri else pd.DataFrame()
+    if not resto.empty:
+        blocchi.append(Dettagli(f'Altri segnali degli ultimi {dati.GIORNI_SEGNALI} giorni ({len(resto)})', [Tabella(
+            resto.sort_values('quando', ascending=False)[['data', 'persona', 'titolo', 'url']],
+            formati={'data': 'data', 'url': 'link'},
+            etichette={'data': 'Data', 'persona': 'Chi', 'titolo': 'Testo in italiano (tradotto se serve)', 'url': 'Link'})]))
+    return blocchi
+
+
 # --- 2. CAMPAGNE ONG -----------------------------------------------------------
 def testata_ong() -> Html:
     return Html(tema.rd(tema.sec_head(
@@ -661,6 +705,8 @@ def vista_metodo(df_master: pd.DataFrame, stamp: str, statico: bool, scarti: pd.
         'Le notizie sullo stesso fatto sono collegate se escono a pochi giorni di distanza, hanno nomi in comune nel titolo '
         'e testi simili. Ognuna tiene la propria urgenza; quella mostrata per prima è la più urgente. '
         'Il collegamento è automatico e può sbagliare o mancare.',
+        'I Segnali vengono da poche persone scelte a mano (<code>data/utils/segnali.csv</code>), con ruolo e motivo dichiarati. '
+        'Non sono verificati e restano fuori da ogni altra sezione.',
         f'{fmt_int(len(scarti))} documenti raccolti non sono mostrati: '
         + ', '.join(f'{esc(m).lower()} ({fmt_int(n)})' for m, n in scarti['motivo_scarto'].value_counts().items())
         + '. Restano nell\'archivio e nell\'elenco qui sotto.',

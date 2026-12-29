@@ -200,6 +200,8 @@ def costruisci_schede(stamp: str) -> tuple[dict[str, list], pd.DataFrame]:
         df_ricerca = dati.filtra_ricerca(dati.applica_revisioni(df_ricerca, carica_revisioni()))
     schede['ricerca'] = [V.testata_ricerca()] + V.vista_ricerca(df_ricerca)
 
+    schede['segnali'] = [V.testata_segnali()] + V.vista_segnali(dati.carica_segnali(), dati.carica_persone_segnali(), oggi)
+
     # 3. Geografia
     ordine_tipi = df_master['tipo'].value_counts().index.tolist()
     schede['geografia'] = [V.testata_geo(), V.filtri_attivi([('Tipo di contenuto', 'tutti'),

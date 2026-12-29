@@ -46,6 +46,7 @@ carica_dati_ong = st.cache_data(dati.carica_dati_ong)
 carica_scarti = st.cache_data(dati.carica_scarti)
 carica_ricerca = st.cache_data(dati.carica_ricerca)
 carica_verifiche = st.cache_data(consultazioni.carica_verifiche)
+carica_segnali = st.cache_data(dati.carica_segnali)
 carica_dati_per_analisi_temporale = st.cache_data(dati.carica_dati_per_analisi_temporale)
 carica_dati_raw_per_fonte = st.cache_data(dati.carica_dati_raw_per_fonte)
 carica_topic_emergenti = st.cache_data(dati.carica_topic_emergenti)
@@ -380,6 +381,13 @@ def pagina_home():
                     ricarica(f"Correzioni salvate: {len(modifiche)}. Valgono in tutte le sezioni.")
                 else:
                     st.info("Nessuna modifica selezionata per il salvataggio.")
+
+
+# ==========================================
+# SEGNALI
+# ==========================================
+def pagina_segnali():
+    rendi([V.testata_segnali()] + V.vista_segnali(carica_segnali(), dati.carica_persone_segnali(), datetime.now().date()))
 
 
 # ==========================================

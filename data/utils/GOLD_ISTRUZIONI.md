@@ -60,6 +60,9 @@ previsione del suo macro-tema padre.
 notizia, non lo sostituiscono. Le etichette di questo gold set sono precedenti e non
 li usano: `valuta_temi.py` li esclude finché nessuna etichetta li contiene.
 
+Dal 2026-12-29 il radar assegna le violazioni di dati (`data breach`) a
+`Cybersicurezza`; questo gold set è stato etichettato prima, con la definizione in tabella.
+
 Sovrapposizioni frequenti:
 - un provvedimento del Garante su un sistema di IA va sia in `Privacy e Dati` sia
   in `Intelligenza Artificiale`, se entrambi gli aspetti sono centrali;

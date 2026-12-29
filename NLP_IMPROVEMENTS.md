@@ -4,14 +4,14 @@ Priorities of the whole project first, then the technical roadmap of the NLP pip
 
 ---
 
-## Priorities (updated 2026-12-28)
+## Priorities (updated 2026-12-29)
 
 | # | Goal | State |
 |---|------|-------|
-| 1 | Reliable urgency score | **Not reliable yet.** Corrected twice; on items held out in the third sheet about half of those marked as relevant really are, and half of the relevant ones are found, see [below](#third-sheet-2026-12-29) |
+| 1 | Reliable urgency score | **Not reliable yet.** Corrected three times. On the last items never used for tuning (third sheet), about half of those marked as relevant really are, and half of the relevant ones are found, see [below](#third-sheet-2026-12-29) |
 | 2 | Reliable themes | More precise since 2026-12-28, still weak on "Privacy e Dati" and "Piattaforme e Contenuti". *Lavoro* and *Decisioni Istituzionali* need targeted labels |
 | 3 | Linked NGO | First version on research papers (2026-12-29): named or similar, with the reason, reviewed by hand on the map. The reviews (`data/utils/legami_ricerca.csv`) are the labels to measure it. Not extended to the news, see below |
-| 4 | Early signals ("Jolly") | Planned: a few key accounts, kept apart from verified sources, see [FONTI_AGGIUNTIVE](FONTI_AGGIUNTIVE.md#early-signals-jolly) |
+| 4 | Early signals ("Jolly") | First version on 2026-12-29: 4 people, own section, see [below](#early-signals-2026-12-29). To check in two months: do they really come before the news? |
 | 5 | Modern, easier dashboard | Redesigned on 2026-12-29 (home page, top menu, new maps, phone layout). **Still to do:** a test with 3–5 people on real tasks |
 
 To be decided after that test: whether to keep `app/db_manager.py`, and whether the [positioning map](#positioning-map-2026-12-29), now measured on the articles, is useful with the few NGOs that have enough of them.
@@ -24,7 +24,7 @@ To be decided after that test: whether to keep `app/db_manager.py`, and whether 
 |-----------|-------------|
 | NER | General-purpose Italian model (`it_core_news_md`) underperforms on legal and regulatory terminology; regulatory body names and jurisdiction-specific acronyms are frequently misclassified |
 | Geographic classification | Rule-based matching; does not handle implicit geographic references or multilingual abbreviations |
-| Urgency 1–5 | Point-based rules tuned on 165 items labeled by one person: they miss news phrased without the listed words, recognise words and not meaning, and are expected to work worse on unseen items than on the ones used for tuning |
+| Urgency 1–5 | Point-based rules tuned on 188 items labeled by one person: they miss news phrased without the listed words, recognise words and not meaning, and are expected to work worse on unseen items than on the ones used for tuning |
 | Themes | Specific themes on hand-made labels (2026-12-28): precision 0.31 / recall 0.54 on the 91 general items, 0.80 / 0.71 on the older gold set, which was picked on borderline cases. "Privacy e Dati" and "Piattaforme e Contenuti" remain the weakest |
 | Translation | Translate-then-process approach for non-Italian sources introduces information loss |
 | Topic structure | TF-IDF keywords reflect term frequency but do not capture stable thematic clusters across the corpus. Mitigated on three fronts: (a) documents are tagged against a curated theme lexicon (`data/utils/temi.csv`) with a **hybrid** matcher — exact lexical + semantic embedding (`nlp/theme_matching.py`) — persisted as `temi_rilevati`/`temi_dettaglio`; (b) an unsupervised **BERTopic discovery layer** (`nlp/topic_discovery.py`) surfaces emergent clusters *not* in the lexicon; (c) the lexicon is a **two-level registry** (10 stable macro-themes + dynamic sub-themes) so a discovered topic can be promoted to a tracked sub-theme after human review. TF-IDF itself now excludes HTML/web junk tokens. Remaining limits: new sub-themes are uncalibrated until the gold set covers them, and BERTopic topic IDs are not stable across runs (a promoted sub-theme records its source topic's keywords, not just the ID) |
@@ -167,6 +167,12 @@ The Privacy Network feed truncates its articles even in the full version, so the
 
 **To watch:** if a site changes details in the body every day, the archive gains a version each time. Nothing changed between two downloads a few minutes apart; check again after some nightly runs.
 
+### Early signals (2026-12-29)
+
+A signal is linked to a news item with the same rules as `nlp/fatti.py` (rare words in both titles, similar text, at most 14 days apart), with a lower similarity threshold (0.70 instead of 0.75) because a post describes the event in other words. Chosen by reading the pairs of the first 39 signals: the only true one scores 0.75, the first wrong one 0.56. One pair is not a measure.
+
+**Known miss:** the EU ban on nudification apps, where the two titles share no word. The count of signals "ahead of the news" is therefore a lower bound, and it also depends on what the radar's own sources cover.
+
 ## Planned Improvements
 
 ### Domain-Adapted NER
@@ -219,7 +225,7 @@ Design considered, not adopted: certain links (named, linked, same event) kept a
 
 ### NGO Testimony Integration
 
-Incorporate structured first-person input from monitored organisations (position statements, declared priorities) as an additional training signal for the linked-NGO feature. This grounds model predictions in explicitly annotated domain knowledge provided by the organisations themselves.
+Incorporate structured first-person input from monitored organisations (position statements, declared priorities) published as their own words and kept apart from the news. The earlier idea of using it to train the NGO–news link was dropped together with that link. Today the operator can only add NGO documents by hand (Campagne ONG).
 
 ---
 
@@ -255,4 +261,4 @@ Incorporate structured first-person input from monitored organisations (position
 | Relation extraction | Planned |
 | BERTopic topic modelling (discovery layer, `nlp/topic_discovery.py` → dashboard "Topic Emergenti") | Implemented (2026-09-20) — offline/periodic, exploratory; reuses shared MiniLM embeddings, UMAP `random_state` fixed, HDBSCAN `leaf` |
 | Legal language model integration | Planned |
-| NGO testimony as training signal | Planned |
+| NGO testimony, as its own content | To be designed |

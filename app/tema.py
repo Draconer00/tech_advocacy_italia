@@ -57,6 +57,7 @@ SEZIONI = [
     ('consultazioni', 'Si può intervenire', 'consultazioni', 'Le consultazioni europee ancora aperte, in ordine di scadenza'),
     ('ong', 'Campagne ONG', 'campagne-ong', 'Cosa pubblicano le organizzazioni monitorate'),
     ('ricerca', 'Ricerca e ONG', 'ricerca', 'Gli studi recenti e le ONG a cui potrebbero servire'),
+    ('segnali', 'Segnali', 'segnali', 'Poche voci che possono anticipare le notizie: contenuti non verificati'),
     ('geografia', 'Geografia', 'geografia', 'Dove avvengono i fatti: Italia, Europa, resto del mondo'),
     ('network', 'Network', 'network', 'La rete che lega ONG, temi e notizie'),
     ('posizionamento', 'Posizionamento', 'posizionamento', 'Le ONG tra Italia e mondo, tecnica e diritto'),
@@ -365,6 +366,43 @@ def scheda_consultazione(r: dict, oggi: date | None) -> str:
             f'<h4>{esc(r["titolo"])}</h4>{nota_html}<div class="doc-tags">{chips}{pills}</div>'
             f'<a class="partecipa" href="{esc(r["url"])}" target="_blank" rel="noopener" '
             f'aria-label="Partecipa: {esc(r["titolo"])}">Partecipa</a></article>')
+
+
+def testata_persona(p: dict, riepilogo: str) -> str:
+    return (f'<div class="persona"><h3><a href="{esc(p["pagina"])}" target="_blank" rel="noopener">{esc(p["nome"])}</a></h3>'
+            f'<p>{esc(p["ruolo"])}.</p><p class="nota">{esc(p["motivo"])}. {esc(riepilogo)}</p></div>')
+
+
+def _quando_notizia(giorni: int) -> str:
+    n = '1 giorno' if abs(giorni) == 1 else f'{abs(giorni)} giorni'
+    return f'Notizia uscita {n} dopo' if giorni > 0 else f'Notizia già uscita {n} prima' if giorni else 'Notizia uscita lo stesso giorno'
+
+
+def scheda_segnale(r: dict) -> str:
+    """Un post o un articolo di data/utils/segnali.csv, nella lingua originale. Mai un'urgenza."""
+    post = r['tipo_contenuto'] == 'bluesky'
+    titolo = r['titolo_originale'] or r['titolo']
+    seguito = (r['testo_originale'] or r['testo_completo']).removeprefix(titolo).strip()
+    if post:
+        corpo = f'<p class="segnale-testo">{esc(titolo)}</p>'
+        if seguito:
+            corpo += f'<p class="doc-txt">Articolo citato: {esc(seguito)}</p>'
+    else:
+        corpo = f'<h4>{esc(titolo)}</h4>' + (f'<p class="doc-txt">{esc(seguito[:300])}{"…" if len(seguito) > 300 else ""}</p>' if seguito else '')
+    if r['titolo_originale']:
+        corpo += (f'<details class="doc-fatto"><summary>Traduzione automatica</summary><p>{esc(r["testo_completo"][:600])}</p></details>')
+    chips = ''.join(f'<span class="chip">{esc(t)}</span>' for t in r['temi_rilevati'].split('|') if t)
+    collegata = ''
+    if r['notizie']:
+        n = r['notizie'][0]
+        collegata = (f'<p class="doc-txt"><strong>{_quando_notizia(n["giorni"])}:</strong> <a href="{esc(n["url"])}" target="_blank" '
+                     f'rel="noopener">{esc(n["titolo"])}</a> ({esc(n["fonte"])}). Abbinamento automatico, può sbagliare.</p>')
+    link = f'<a href="{esc(r["url"])}" target="_blank" rel="noopener">{"Apri il post" if post else "Apri l’articolo"}</a>'
+    if r['link_citato'].lower().startswith('http'):
+        link += f' · <a href="{esc(r["link_citato"])}" target="_blank" rel="noopener">Articolo citato</a>'
+    return (f'<article class="doc"><div class="doc-top"><span class="doc-src">Non verificato</span>'
+            f'<time>{_data_it(r["data"])}</time></div>{corpo}{collegata}<div class="doc-tags">{chips}</div>'
+            f'<div class="doc-foot">{link}</div></article>')
 
 
 def mappa_ricerca_js() -> str:

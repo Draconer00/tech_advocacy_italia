@@ -62,6 +62,8 @@
 .rd .doc h4 a{color:var(--ink);text-decoration:none} .rd .doc h4 a:hover{text-decoration:underline;text-underline-offset:3px}
 .rd .doc-txt{font-size:.94rem;color:var(--muted);overflow-wrap:anywhere}
 .rd .nota+.docs{margin-top:14px}
+.rd .persona{margin:18px 0 14px;max-width:80ch} .rd .persona h3{margin:0 0 4px} .rd .persona h3 a{color:var(--ink)} .rd .persona p{margin:0 0 4px}
+.rd .segnale-testo{overflow-wrap:anywhere;line-height:1.5}
 .rd mark{background:#ffe9a8;color:inherit;border-radius:3px;padding:0 .12em}
 .rd .doc-tags,.rd .ents{display:flex;flex-wrap:wrap;gap:6px}
 .rd .chip,.rd .pill{display:inline-block;font-size:.82rem;line-height:1.35;padding:3px 10px;border-radius:14px}

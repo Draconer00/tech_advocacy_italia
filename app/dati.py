@@ -320,6 +320,27 @@ def carica_ricerca() -> pd.DataFrame:
     return df.sort_values('data_pubblicazione', ascending=False).reset_index(drop=True)
 
 
+GIORNI_SEGNALI = 30
+
+
+def carica_persone_segnali() -> pd.DataFrame:
+    df = pd.read_csv(os.path.join(CARTELLA_ROOT, 'data', 'utils', 'segnali.csv'), dtype=str, keep_default_na=False)
+    return df[df['attivo'] == 'si'].reset_index(drop=True)
+
+
+def carica_segnali() -> pd.DataFrame:
+    """Segnali in tema (nlp/segnali.py), dal più recente. Restano fuori dalla vista
+    unificata: non sono verificati, quindi non contano in mappe, andamenti e ricerca."""
+    percorso = os.path.join(CARTELLA_PROCESSED, 'segnali.csv')
+    if not os.path.exists(percorso):
+        return pd.DataFrame(columns=['persona', 'data', 'notizie'])
+    df = pd.read_csv(percorso, dtype=str, keep_default_na=False)
+    df = df[df['motivo_scarto'] == '']
+    quando = pd.to_datetime(df['data_pubblicazione'], errors='coerce', format='mixed', utc=True)
+    df = df.assign(quando=quando, data=quando.dt.date, notizie=df['notizie'].map(json.loads))
+    return df.sort_values('quando', ascending=False).reset_index(drop=True)
+
+
 # Le istituzioni monitorate insieme alle ONG non sono destinatarie di un legame.
 ONG_COLLEGABILI = sorted(n for n, p in PROFILI_ONG.items() if p['tipo_organizzazione'] not in NON_ONG
                          and not p['tipo_organizzazione'].startswith('Istituzione'))

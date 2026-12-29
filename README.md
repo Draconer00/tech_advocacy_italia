@@ -8,7 +8,7 @@ An open-source civic intelligence platform for monitoring digital rights, privac
 
 Tech Advocacy Radar aggregates and semantically analyses public-interest documents from institutional regulators, civil society organisations, and news sources. It transforms heterogeneous raw text into a structured, queryable knowledge base and presents the results through an interactive dashboard designed for journalists, researchers, policy professionals, and activists.
 
-The system monitors about 45 sources every day (institutions, NGOs, authoritative press, professional commentary), translates English, German and French feeds into Italian locally, and provides seven analytical views (plus a static HTML export for sharing) including network visualisation, geographic classification, temporal trend analysis, a two-dimensional positioning map, and an unsupervised topic-discovery view.
+The system monitors about 50 sources every day (institutions, NGOs, authoritative press, professional commentary), translates English, German and French feeds into Italian locally, and presents them in 12 sections: word search, relevant news, open EU consultations, NGO campaigns, research papers, unverified early signals, geography, network map, positioning map, theme trends, emerging topics and method. A static HTML export is available for sharing.
 
 ---
 
@@ -17,7 +17,7 @@ The system monitors about 45 sources every day (institutions, NGOs, authoritativ
 ```
 tech_advocacy_italia/
 │
-├── scrapers/                  ← Data ingestion layer (10 independent scrapers)
+├── scrapers/                  ← Data ingestion layer (12 independent scrapers)
 │   ├── comune.py              ← shared code: feed download (timeout, retries, snapshot on failure), document schema, saving
 │   ├── scraper_gpdp.py        ← Italian Data Protection Authority (web scraper)
 │   ├── scraper_ong.py         ← 15 civil society organisations (RSS feeds)
@@ -29,6 +29,7 @@ tech_advocacy_italia/
 │   ├── scraper_curia.py       ← EU Court of Justice (CJEU) press releases (RSS, relevance-filtered)
 │   ├── scraper_feeds.py       ← Generic config-driven RSS (blogs, newsletters, extra institutions) — sources defined in data/utils/feeds.csv, one row per feed
 │   ├── scraper_ricerca.py     ← recent research papers on digital rights (OpenAlex API), and which ones name a monitored NGO
+│   ├── scraper_segnali.py     ← early signals: a few people listed in data/utils/segnali.csv (RSS or Bluesky public API)
 │   └── scraper_dati_aperti.py ← searchable institutional archives: open EU consultations (with a daily check of deadlines and early closures), EUR-Lex, Italian bills (Senate open data)
 │   # planned: scraper_gdpr_fines.py — structured GDPR sanctions layer (GDPRhub / enforcementtracker)
 │
@@ -41,13 +42,14 @@ tech_advocacy_italia/
 │   ├── rilevanza.py           ← discard rules and excluded sources, with the reason
 │   ├── valuta_urgenza.py      ← compares urgency and discards with the hand-made labels
 │   ├── ricerca.py             ← themes of the papers and their links to the NGOs, with the reason
+│   ├── segnali.py             ← themes of the signals, and the news item about the same event
 │   ├── theme_matching.py      ← theme registry (macro-themes + sub-themes) and hybrid theme tagging
 │   ├── topic_discovery.py     ← BERTopic discovery layer, compares topics with the theme registry (offline)
 │   ├── valuta_temi.py         ← theme-threshold calibration and gold-set evaluation (P/R/F1)
 │   └── prepara_gold.py        ← generates the stratified gold-set annotation worksheet
 │
 ├── app/
-│   ├── dashboard.py           ← Streamlit site: home page, top menu, 11 sections, operator tools
+│   ├── dashboard.py           ← Streamlit site: home page, top menu, 12 sections, operator tools
 │   ├── export_html.py         ← static HTML export of the dashboard (for beta testers)
 │   ├── consultazioni.py       ← open EU consultations by deadline: changed dates, early closures, dates read in the text
 │   ├── cerca.py               ← word search over the news (rules, equivalents, highlighted excerpts)
@@ -63,7 +65,7 @@ tech_advocacy_italia/
 ├── data/
 │   ├── raw/                   ← Append-only raw CSV files (git-ignored)
 │   ├── processed/             ← NLP-enriched CSV + SQLite database (git-ignored)
-│   └── utils/                 ← config (tracked): nlp_blacklist.csv, feeds.csv (RSS registry), temi.csv (theme registry), equivalenti.csv (search equivalents),
+│   └── utils/                 ← config (tracked): nlp_blacklist.csv, feeds.csv (RSS registry), segnali.csv (people followed as signals), temi.csv (theme registry), equivalenti.csv (search equivalents),
 │                                 temi_gold_worksheet.csv + GOLD_ISTRUZIONI.md (theme gold set and labeling guide),
 │                                 etichette_2026-12*.csv (188 news items rated by hand: urgency and themes)
 │                                 posizionamento_giudizi.csv (101 NGO articles judged legal/technical/other by Claude)
@@ -71,7 +73,7 @@ tech_advocacy_italia/
 ├── utils/
 │   ├── archivio.py            ← append-only merge with the private archive
 │   └── traduzione.py          ← local EN/DE/FR → IT translation (Opus-MT)
-├── tests/                     ← pytest: archive, labels, themes, urgency, scrapers, translation
+├── tests/                     ← pytest: scrapers, archive, translation, labels, urgency, same event, papers, consultations, search, maps, signals
 ├── run_pipeline.py            ← Single-command full pipeline execution
 └── requirements.txt
 ```
@@ -95,11 +97,12 @@ Italian bills      →  senato_sample.csv              │
 Blogs/newsletters  →  feeds_sample.csv              ─┘  (config-driven, data/utils/feeds.csv)
 
 OpenAlex papers    →  ricerca_sample.csv → ricerca.py → ricerca_articoli.csv → dashboard tab Ricerca e ONG (kept apart from the news)
+People (signals)   →  segnali_sample.csv → segnali.py → segnali.csv → dashboard tab Segnali (kept apart from the news)
 
 # planned: GDPRhub → gdpr_fines_sample.csv (structured sanctions layer, under development)
 ```
 
-All sources share a unified schema. Raw files are append-only — records are never deleted, deduplication is performed by SHA-256 hash at ingestion time.
+All sources share a unified schema. Raw files are append-only — records are never deleted. The archive keeps one row per address and content (SHA-256 hash), so a changed text is added as a new version; the analysis uses the latest version of each address.
 
 ---
 
@@ -174,8 +177,10 @@ The dashboard works as a website: a home page, a menu at the top (full screen on
 |-----|-------------|
 | Cerca | Word search over title and text (the whole article, for NGO feeds that give it) of **all** visible news, whatever their date or urgency. All words must be present; quotes mean the exact phrase. Equivalent terms ("riconoscimento facciale" → "facial recognition") come from `data/utils/equivalenti.csv`, are always shown and can be removed. Every result shows the matching words highlighted; matching discarded documents are listed apart (title only). The search is kept in the page address, so it can be saved or shared. Dashboard only, not in the HTML export |
 | Panoramica | Rolling overview across **all** processed sources with urgency-coded document feed, correction interface, filters by source category (see below), source, geography, urgency and time window, and a per-source raw-feed preview (titles from `data/raw/*_sample.csv`, shown even for sources not yet processed by the NLP pipeline) |
+| Si può intervenire | Open European Commission consultations by deadline, with changed deadlines, early closures, and a warning when the last check is more than 2 days old |
 | Campagne ONG | Aggregated feed from all monitored civil society organisations, plus a form to manually add NGO documents (statements, testimony) that aren't published via RSS |
 | Ricerca e ONG | **Our proposal** for bringing research to the work of the NGOs. An interactive map links the monitored NGOs to the most relevant papers (12 by default); a table below lists all the other links. The radar proposes a link when the full text **names** the NGO (OpenAlex search, sentence not verified) or the paper is **similar** to one of its documents (a shared specific theme and embedding similarity ≥ 0.65); papers with both come first. Each link can be confirmed, removed, moved to another NGO or drawn by hand; decisions are appended to `data/utils/legami_ricerca.csv` together with what the radar had proposed |
+| Segnali | **Unverified** posts and newsletters by a few people who may come before the news (`data/utils/segnali.csv`, with role and reason for each). At most 3 cards per person, in the original language, with the machine translation; the others of the last 30 days are in a table. When a news item about the same event exists, the card says how many days after or before it came out. No urgency, and no weight on maps, trends or search |
 | Geografia | Geographic scope of every document across all sources, by content type and collection channel, with the full document list |
 | Network | Map of NGOs, radar themes and documents from the last 30 days, or the last 180 days if urgency is 4–5. An NGO is linked to a theme when at least 2 of its documents from the last 12 months, and at least 10% of them, are about it. News from every other source sits next to its main theme. NGOs with too few documents are listed below the map: names are readable on arrival, article titles appear when zooming in, and choosing a name opens its links. The operator can correct the NGO of a document |
 | Posizionamento | Map of the NGOs: Italy↔World (places cited) × Technical↔Legal (words used), measured only on their articles of the last 12 months (`nlp/posizionamento.py`), with the margin of uncertainty. NGOs with fewer than 5 usable articles on either axis are listed below the map |
@@ -213,7 +218,7 @@ Columns added by `text_analysis.py` on top of each source's raw schema:
 
 | Column | Description |
 |--------|-------------|
-| `articolo_completo` | Whole NGO article, when the feed gives it. Used for places, positioning and search; urgency and themes read the summary (`testo_completo`), on which they were tuned |
+| `articolo_completo` | Whole NGO article, when the feed (or, for Privacy Network, the site) gives it. Used for places, positioning and search; urgency and themes read the summary (`testo_completo`), on which they were tuned |
 | `Parole_Chiave` | TF-IDF keyword list |
 | `Entita_Coinvolte` | spaCy NER output: `"Entity \|\| Category"` |
 | `Ambito_Geografico` | Geographic scope classification |
@@ -228,7 +233,7 @@ Columns added by `text_analysis.py` on top of each source's raw schema:
 
 ## Human-in-the-Loop
 
-All model outputs are correctable from the dashboard. Corrections are appended to `data/processed/training_data_feedback.csv` — the only piece of scraped-data `data/` versioned in the repo, since it's curated ground truth rather than scraped raw data — and override the automatic urgency and geographic area in every section right after saving: `app/dati.py` applies them each time a processed file is read, so the CSVs keep the original values computed by the rules. The latest correction wins, also over the label sheets below.
+All model outputs are correctable from the dashboard. Corrections are appended to `data/processed/training_data_feedback.csv` — versioned in the repo because it is curated ground truth, not scraped data — and override the automatic urgency and geographic area in every section right after saving: `app/dati.py` applies them each time a processed file is read, so the CSVs keep the original values computed by the rules. The latest correction wins, also over the label sheets below.
 
 NGO documents added manually from the Campagne ONG tab work the same way: they are kept in their own file (`data/processed/ong_manual_entries.csv`) and merged in at read time by the dashboard, so the append-only NLP-generated CSVs are never hand-edited.
 
@@ -257,6 +262,7 @@ python scrapers/scraper_gpdp.py
 python scrapers/scraper_ong.py
 python nlp/text_analysis.py
 python nlp/ricerca.py
+python nlp/segnali.py
 python -m streamlit run app/dashboard.py
 ```
 

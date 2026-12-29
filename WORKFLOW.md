@@ -12,8 +12,8 @@ Detailed runbook for running each pipeline stage individually. For a quick start
 └─────────────┘     └─────────────┘     └─────────────┘     └─────────────┘
       │                    │                   │                    │
       ▼                    ▼                   ▼                    ▼
-  ~45 sources          CSV files         NER, TF-IDF,          7 analytical
-  RSS + Web            SQLite DB         classification,       views, human
+  ~50 sources          CSV files         NER, TF-IDF,          12 sections,
+  RSS + Web            SQLite DB         classification,       human
   Auto-translate       Append-only       rules                  feedback loop
 ```
 
@@ -99,6 +99,16 @@ Searches [OpenAlex](https://openalex.org) for articles from recognised journals,
 
 It uses a free API key, `OPENALEX_API_KEY`: in the `.env` file locally (git-ignored), as a repository secret on GitHub. Without a key it still works, with a daily limit ten times lower.
 
+### Signals
+```bash
+python scrapers/scraper_segnali.py [days]
+```
+Collects what a few people publish, from `data/utils/segnali.csv`: one row per person (`nome,ruolo,motivo,tipo,indirizzo,pagina,lingua,filtro_rilevanza,attivo,dal`), `tipo` = `rss` or `bluesky`. State the role openly, including when the person takes sides. 10 days back by default. Output: `segnali_sample.csv`.
+
+- From Bluesky (public API, no key) only the person's own posts are read, not replies or reposts. With `filtro_rilevanza=si` posts outside the radar's topics are **not saved**, only counted in the log. An account that asks not to be read without signing in is skipped.
+- The archive keeps a post even if its author deletes it later: remove it on request.
+- After a couple of months, set `attivo=no` for people who never come before the news.
+
 > `scraper_gdpr_fines.py` (structured GDPR sanctions layer from GDPRhub) is planned but not yet implemented — see [FONTI_AGGIUNTIVE.md](FONTI_AGGIUNTIVE.md).
 
 ---
@@ -116,6 +126,12 @@ python nlp/ricerca.py
 ```
 
 Run it afterwards: it tags the papers and links them to the NGO documents just analysed. Output: `ricerca_articoli.csv`. The similarity threshold (`SOGLIA`) was chosen by reading the links on 290 papers, not on labels.
+
+```bash
+python nlp/segnali.py
+```
+
+Run it after the news analysis too: it tags the signals and looks for a news item about the same event. Output: `segnali.csv`.
 
 In the **Ricerca e ONG** tab, click a link to confirm, remove or move it, or drag from one dot to another to create one. Decisions are saved in `data/utils/legami_ricerca.csv` (append-only: the last row for a paper–NGO pair wins) and survive new runs; commit the file to keep them. Edits never change which papers are in the map.
 
@@ -179,7 +195,7 @@ If a save is rejected, the dashboard lists the reasons (duplicate name, parent t
 
 ## Step 6 — Changing and Measuring the Rules
 
-Urgency, discards and themes are rules, so every change can be measured. Three hand-labeled sets exist:
+Urgency, discards and themes are rules, so every change can be measured. Four hand-labeled sets exist:
 
 | File | Labels | Used for |
 |------|--------|----------|
@@ -253,6 +269,7 @@ git -C ../tech_advocacy_italia-dati pull
 python utils/archivio.py ../tech_advocacy_italia-dati
 python nlp/text_analysis.py
 python nlp/ricerca.py
+python nlp/segnali.py
 ```
 
 ---
