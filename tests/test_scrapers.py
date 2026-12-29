@@ -156,3 +156,14 @@ def test_l_articolo_intero_aggiorna_l_archivio_senza_cambiare_il_sommario(monkey
     righe = pd.read_csv(archivio / "ong_sample.csv", keep_default_na=False)
     assert righe["id_univoco"].nunique() == 1 and righe["testo_completo"].tolist() == ["Titolo Breve"] * 2
     assert deduplica_dataframe(righe)["articolo_completo"].tolist() == ["Articolo intero"]
+
+
+@pytest.mark.parametrize("risposta, atteso", [
+    ([{"link": "u", "content": {"rendered": "<p>Tutto il testo</p>"}}], "<p>Tutto il testo</p>"),
+    (None, "Testo troncato"),  # il sito non risponde: resta quello del feed
+])
+def test_articolo_intero_dal_sito_se_il_feed_lo_tronca(monkeypatch, risposta, atteso):
+    voce = {"title": "T", "summary": "Breve", "link": "u", "content": [{"value": "Testo troncato"}]}
+    monkeypatch.setattr(scraper_ong, "scarica_feed", lambda fonti: {"Privacy Network": [voce]})
+    monkeypatch.setattr(scraper_ong, "scarica_json", lambda *a, **k: risposta)
+    assert scraper_ong.scarica_ong()[0]["articolo_completo"] == atteso

@@ -149,7 +149,7 @@ Technical–Legal was checked on 101 articles read and judged by Claude, not by 
 | Legal vs all the rest | 0.97 | 0.84 |
 | Technical vs all the rest | 0.95 | 0.97 |
 
-**Limits:** only 6 technical articles in the second group; Italy–World has not been checked against judgments; some feeds only give the opening of the article; the closing line added by WordPress feeds is removed, because it made every EDRi article cite "Europe" and every Good Lobby one "Italia". With the whole articles 9 NGOs are on the map; Privacy Network misses by one article (4 of 5 with legal or technical words).
+**Limits:** only 6 technical articles in the second group; Italy–World has not been checked against judgments; some feeds only give the opening of the article; the closing line added by WordPress feeds is removed, because it made every EDRi article cite "Europe" and every Good Lobby one "Italia". With the whole articles 10 NGOs are on the map.
 
 ### Whole articles from the NGO feeds (2026-12-29)
 
@@ -162,6 +162,8 @@ Technical–Legal was checked on 101 articles read and judged by Claude, not by 
 | Off-topic articles let back in | 15 (prisons, war crimes, carbon credits) | 0 |
 
 One word at the end of a long article is enough for the umbrella theme, and some articles open with a byline instead of the lead. So `articolo_completo` is a separate column, used only for places cited, positioning and search. The archive keeps both versions of the 104 articles; the analysis uses the latest one for each address.
+
+The Privacy Network feed truncates its articles even in the full version, so they are read from the public WordPress API of its site (`API_ARTICOLI` in `scrapers/scraper_ong.py`; allowed by robots.txt). All 7 of its articles of the last year became usable, and the NGO entered the map without lowering the threshold. Privacy International's feed carries only titles.
 
 **To watch:** if a site changes details in the body every day, the archive gains a version each time. Nothing changed between two downloads a few minutes apart; check again after some nightly runs.
 

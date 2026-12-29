@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scrapers.comune import articolo_voce, data_voce, documento, salva, scarica_feed
+from scrapers.comune import articolo_voce, data_voce, documento, salva, scarica_feed, scarica_json
 
 # Profilo di ciascuna ONG monitorata: tipo, area geografica e
 # descrizione. Registro pubblico e trasparente: chiunque può proporre modifiche
@@ -178,15 +178,27 @@ FONTI_ONG = {
     "AI Act Monitor": "https://artificialintelligenceact.eu/feed/"
 }
 
+# Il feed di queste ONG tronca gli articoli: il testo intero si legge dall'API pubblica
+# del loro sito WordPress (consentita da robots.txt, verificato il 2026-12-29).
+API_ARTICOLI = {"Privacy Network": "https://privacy-network.it/wp-json/wp/v2/posts"}
+
+
+def _articoli_dal_sito(nome: str) -> dict[str, str]:
+    """{url: articolo in HTML}, vuoto se il sito non risponde: resta il testo del feed."""
+    if nome not in API_ARTICOLI:
+        return {}
+    voci = scarica_json(nome, API_ARTICOLI[nome], {"per_page": 20, "_fields": "link,content"}, snapshot=False)
+    return {v["link"]: v["content"]["rendered"] for v in voci or []}
+
 
 def scarica_ong() -> list[dict]:
     notizie = []
     for nome, voci in scarica_feed(FONTI_ONG).items():
-        profilo = PROFILI_ONG[nome]
+        profilo, dal_sito = PROFILI_ONG[nome], _articoli_dal_sito(nome)
         for voce in voci:
             # Il testo resta grezzo, HTML compreso: lo ripulisce nlp/text_analysis.py.
             titolo = voce.get("title", "")
-            testo, articolo = f"{titolo} {voce.get('summary', '')}", articolo_voce(voce)
+            testo, articolo = f"{titolo} {voce.get('summary', '')}", dal_sito.get(voce.get("link")) or articolo_voce(voce)
             # L'articolo intero sta a parte: urgenza e temi sono tarati sul sommario. Fa parte
             # dell'impronta, così l'archivio riconosce come nuova la versione che lo contiene.
             extra = {"hash_contenuto": hashlib.sha256(f"{testo}|{articolo}".encode()).hexdigest()} if articolo else {}
