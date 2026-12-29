@@ -109,7 +109,8 @@ Criteria given by the rater: decisions, fines, reports, research, calls to actio
 | Reflection or curiosity | −1 | 0 of 6 |
 | Intermediate step (complaint, class action, AG opinion) | −1 | 0 of 4 |
 
-- **Fines keep the scale by amount.** The rater calls fines high impact, but gave 1 or 2 to 9 of the 11 under 5 million. To be confirmed.
+- **Every fine is relevant** (rater's decision, 2026-12-29): at least 3, whatever the amount. Below 5 million the point does not add to the NGO one, so a small fine alone never reaches 4. This goes against earlier votes (8 of the 10 small fines had 1 or 2), so on the old labels precision drops: 43 right out of 68 flagged, 43 found out of 51. In the whole corpus relevant items go from 491 to 527.
+- **Two errors fixed on the way**: "€ 50 Mio" was read as 50 euros, and phrases like "fine del lavoro" or "no fine issued" counted as fines. Fines by privacy authorities are no longer discarded when the title has no theme word (3 recovered).
 - **Depth is not in the score.** The text length measures what the feed gives, not the depth: relevant NGO items are 10 of 27 among texts over 2,000 characters and 21 of 34 among shorter ones. It only breaks ties when choosing which item of a group to show first.
 
 **Same event** (`nlp/fatti.py`): similarity alone fails (most pairs above 0.75 share the topic, not the event), so rare words shared by the titles are required too. Thresholds were set by reading the candidate pairs: 24 groups, 51 items, 1 wrong group (two NIS2 articles). Some real pairs are missed, mainly when titles share no names.

@@ -7,6 +7,8 @@ etichettate a mano il 2026-12-28 (data/utils/etichette_2026-12.csv).
 """
 import re
 
+from nlp.allarme import importo_sanzione
+
 # Fuori dai criteri del radar: testate autorevoli e indipendenti, ONG, istituzioni,
 # analisi di professionisti. GNews è stato tolto del tutto. I documenti già raccolti restano in archivio.
 FONTI_ESCLUSE = {
@@ -25,6 +27,10 @@ _REGOLE = {
         r"|^(?:decisione see|rettifica)\b", re.I),
 }
 
+# Una sanzione decisa da un'autorità per la privacy è in tema anche se il titolo non contiene
+# parole dei temi ("The Spanish DPA fined Securitas Direct 100 000 EUR").
+_AUTORITA_PRIVACY = re.compile(r"\b(?:DPAs?|CNIL|Garante(?: per la)? [Pp]rivacy|[Dd]ata [Pp]rotection (?:[Aa]uthority|[Cc]ommission))\b")
+
 
 def motivo_scarto(titolo: str, temi: str, testata: str = "") -> str:
     """Motivo per cui il documento non va mostrato, o "" se va mostrato."""
@@ -33,4 +39,6 @@ def motivo_scarto(titolo: str, temi: str, testata: str = "") -> str:
     for motivo, regex in _REGOLE.items():
         if regex.search(titolo):
             return motivo
+    if not temi and _AUTORITA_PRIVACY.search(titolo) and importo_sanzione(titolo) is not None:
+        return ""
     return "" if temi else "Fuori dai temi del radar"

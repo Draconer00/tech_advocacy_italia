@@ -15,7 +15,12 @@ from nlp.theme_matching import ha_tema_specifico
 
 @pytest.mark.parametrize("titolo, testo, ong, livello", [
     ("The Irish DPC fines Google 403 000 000 EUR", "", False, 4),
-    ("Telemarketing: sanzione di 30mila euro", "", False, 1),
+    ("Telemarketing: sanzione di 30mila euro", "", False, 3),  # ogni sanzione è rilevante
+    ("Company fined €750,000 for cookies", "", True, 3),  # piccola: non si somma al punto dell'ONG
+    ("CNIL fines Google € 50 Mio", "", True, 4),
+    ("Il Garante sanziona ASIS Trento", "", False, 3),
+    ("AI, fine del lavoro", "", False, 2),
+    ("GDPR, cambia la logica delle sanzioni", "", False, 2),
     ("Un caso qualunque", "", False, 2),
     ("Un caso qualunque", "", True, 3),
     ("EU must act now", "", False, 2),  # "act" verbo, non legge
@@ -61,7 +66,8 @@ def test_urgenza_spiega_il_punteggio_e_usa_la_scadenza():
 @pytest.mark.parametrize("testo, importo", [
     ("fines Xandr € 8.5 Million", 8.5e6), ("fined €550 million", 550e6), ("multa EUR 1 404 000", 1404000),
     ("Sanzione di 70.000 euro", 70000), ("multata per 1,7 milioni di euro", 1.7e6), ("sanzione di 8mila euro", 8000),
-    ("Sanzione al ministero", 0), ("Investe 10 milioni di euro", None),
+    ("Sanzione al ministero", 0), ("CNIL fines Google € 50 Mio", 50e6), ("Criteo's €40M GDPR fine", 40e6),
+    ("Messaggio di fine anno", None), ("Deemed illegal, however no fine issued", None), ("Investe 10 milioni di euro", None),
 ])
 def test_importo_sanzione(testo, importo):
     assert importo_sanzione(testo) == importo
@@ -73,6 +79,7 @@ def test_importo_sanzione(testo, importo):
     ("Una notizia", "Privacy e Dati", "StartupItalia", "Fonte esclusa"),
     ("Regolamento sulla pesca", "", "", "Fuori dai temi del radar"),
     ("Sanzione a Meta", "Privacy e Dati", "", ""),
+    ("The Spanish DPA fined Securitas 100 000 EUR", "", "", ""),  # sanzione di un'autorità privacy
 ])
 def test_motivo_scarto(titolo, temi, testata, motivo):
     assert motivo_scarto(titolo, temi, testata) == motivo

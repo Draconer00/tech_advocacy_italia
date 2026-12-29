@@ -24,12 +24,16 @@ SOGLIA_RILEVANTE, SOGLIA_IMPORTANTE = 3, 4
 INIZIO_TESTO = 400
 GIORNI_SCADENZA = 30
 
-_MOLTIPLICATORI = {"milion": 1e6, "million": 1e6, "miliard": 1e9, "billion": 1e9, "mila": 1e3}
+_MOLTIPLICATORI = {"milion": 1e6, "million": 1e6, "mio": 1e6, "mln": 1e6, "m": 1e6, "miliard": 1e9, "billion": 1e9, "mila": 1e3}
 _VALUTA = r"(?:€|eur\b|euro\b)"
 _NUMERO = r"(\d{1,3}(?:[ .,\u00a0\u202f]\d{3})+|\d+(?:[.,]\d+)?)"
-_SCALA = r"(?:\s*(milion|million|miliard|billion|mila)\w*)?"
+_SCALA = r"(?:\s*(milion|million|miliard|billion|mila|mio\b|mln\b|m\b)\w*)?"
 _RE_IMPORTO = re.compile(rf"{_VALUTA}\s*{_NUMERO}{_SCALA}|{_NUMERO}{_SCALA}\s*(?:di |of )?{_VALUTA}", re.I)
 _RE_SANZIONE = re.compile(r"\b(?:sanzion\w*|mult[ae]|multat[aoei]|ammend[ae]|fine[ds]?|penalt(?:y|ies))\b", re.I)
+# Senza importo la parola non basta ("fine del lavoro", "la logica delle sanzioni"): serve chi è sanzionato.
+_RE_SANZIONE_DECISA = re.compile(
+    r"\b(?:sanziona(?:t[aoei])?|multa(?:t[aoei])|fine[sd]|(?:sanzion[ei]|mult[ae]|ammend[ae]) (?:a|ad|al|all[aeo]?|ai|agli|contro)|fine (?:on|against|for))\b", re.I)
+_RE_SANZIONE_ASSENTE = re.compile(r"\b(?:no fines?|nessuna (?:sanzione|multa)|senza (?:sanzioni|multe))\b", re.I)
 
 # "Act" è un segnale solo se la legge è nuova: non lo è il nome di una legge già
 # in vigore ("Digital Services Act"), né il verbo ("the EU Must Act Now").
@@ -87,8 +91,9 @@ _SEGNALI = [
 
 
 def importo_sanzione(testo: str) -> float | None:
-    """Importo in euro più alto citato nel testo, se il testo parla di una sanzione."""
-    if not _RE_SANZIONE.search(testo):
+    """Importo in euro più alto citato nel testo, se il testo parla di una sanzione
+    decisa: 0 se l'importo non è indicato, None se non c'è una sanzione."""
+    if not _RE_SANZIONE.search(testo) or _RE_SANZIONE_ASSENTE.search(testo):
         return None
     importi = []
     for m in _RE_IMPORTO.finditer(testo):
@@ -97,15 +102,19 @@ def importo_sanzione(testo: str) -> float | None:
         if re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", numero):
             numero = re.sub(r"[.,]", "", numero)
         importi.append(float(numero.replace(",", ".")) * _MOLTIPLICATORI.get((scala or "").lower(), 1))
-    return max(importi, default=0.0)
+    if importi:
+        return max(importi)
+    return 0.0 if _RE_SANZIONE_DECISA.search(testo) else None
 
 
-def _punti_sanzione(importo: float) -> tuple[int, str]:
+def _punti_sanzione(importo: float, ong: bool) -> tuple[int, str]:
+    """Ogni sanzione è rilevante (almeno 3), per scelta di chi valuta le notizie. Sotto i
+    5 milioni non si somma al punto dell'ONG: da sola non basta per arrivare a 4."""
     if importo >= 100e6:
         return 2, "Sanzione oltre 100 milioni"
     if importo >= 5e6:
         return 1, "Sanzione oltre 5 milioni"
-    return -1, "Sanzione di importo limitato o non indicato"
+    return 0 if ong else 1, "Sanzione sotto i 5 milioni" if importo else "Sanzione di importo non indicato"
 
 
 def valuta_urgenza(titolo: str, testo: str, ong: bool = False, scadenza: str = "",
@@ -117,7 +126,7 @@ def valuta_urgenza(titolo: str, testo: str, ong: bool = False, scadenza: str = "
     insieme = f"{titolo}\n{corpo}"
     segnali = [("ONG su un tema specifico", 1)] if ong else []
     if (importo := importo_sanzione(titolo)) is not None:
-        punti, nome = _punti_sanzione(importo)
+        punti, nome = _punti_sanzione(importo, ong)
         segnali.append((nome, punti))
     for nome, punti, regex, solo_titolo in _SEGNALI:
         trovato = regex.search(titolo if solo_titolo else insieme)
